@@ -46,7 +46,7 @@ La primera vez se crea `config.json` con una clave. Verás algo así:
   Clave:    A7K2M9QX
   Salud:    {"conector":true,"opencode":true,"version":1}
 
-  PC:       http://10.222.65.187:4096   (wlan0)
+  PC:       http://192.168.1.50:4096   (wlan0)
 ==============================================
 ```
 

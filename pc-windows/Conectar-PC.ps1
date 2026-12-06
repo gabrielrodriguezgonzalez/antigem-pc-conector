@@ -25,7 +25,7 @@ if ([string]::IsNullOrWhiteSpace($ip)) {
     Write-Host "  --------------------" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  Escribe la IP que muestra el telefono al iniciar el conector."
-    Write-Host "  Ejemplo: 10.222.65.187"
+    Write-Host "  Ejemplo: 192.168.1.50"
     Write-Host ""
     $ip = (Read-Host "  IP del telefono").Trim()
     if ([string]::IsNullOrWhiteSpace($ip)) {
