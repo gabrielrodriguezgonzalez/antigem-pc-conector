@@ -1,0 +1,10 @@
+# Datos locales del telefono (no compartir ni copiar al PC)
+config.json
+pc-conector.pid
+pc-conector.log
+
+# Pruebas locales
+ocweb/
+ocweb2/
+ck.txt
+pf.js
