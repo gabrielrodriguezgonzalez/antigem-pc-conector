@@ -27,7 +27,8 @@ sesiones son las mismas que ves en el teléfono.
 
 ## 1. Iniciar en el teléfono
 
-Abre el terminal de AntiGem, entra en la carpeta del conector y ejecuta:
+Abre el terminal de AntiGem, entra en la carpeta del conector y ejecuta
+(si la guardaste en otro sitio, usa esa ruta):
 
 ```bash
 cd /storage/emulated/0/Download/antigem-pc-conector
