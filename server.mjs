@@ -15,13 +15,19 @@
 import http from "node:http";
 import net from "node:net";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
+const ejecutar = promisify(execFile);
+
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG_PATH = path.join(DIR, "config.json");
+const UI_DIR = path.join(DIR, "ui");
+const CONFIG_PATH = process.env.AG_CONFIG || path.join(DIR, "config.json");
 const COOKIE_NAME = "antigem_pc";
 const DIR_COOKIE = "antigem_dir";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 dias
@@ -100,6 +106,41 @@ function cargarConfig() {
     cambios = true;
   }
 
+  // Repositorios de GitHub vinculados a carpetas del telefono.
+  if (
+    !cfg.repos ||
+    typeof cfg.repos !== "object" ||
+    Array.isArray(cfg.repos)
+  ) {
+    cfg.repos = {};
+    cambios = true;
+  }
+  for (const [carpeta, repo] of Object.entries(cfg.repos)) {
+    if (
+      !carpeta.startsWith("/") ||
+      !repo ||
+      typeof repo !== "object" ||
+      typeof repo.url !== "string"
+    ) {
+      delete cfg.repos[carpeta];
+      cambios = true;
+    }
+  }
+
+  if (typeof cfg.autoSync !== "boolean") {
+    cfg.autoSync = true;
+    cambios = true;
+  }
+
+  // Carpeta donde se crean los proyectos nuevos del PC.
+  if (typeof cfg.proyectosRaiz !== "string" || !cfg.proyectosRaiz.startsWith("/")) {
+    const base = "/storage/emulated/0/Download/AntiGem";
+    cfg.proyectosRaiz = carpetaExiste(base)
+      ? path.join(base, "Proyectos")
+      : path.join("/storage/emulated/0/Download", "Proyectos");
+    cambios = true;
+  }
+
   if (cambios) {
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n", "utf8");
   }
@@ -108,7 +149,7 @@ function cargarConfig() {
 
 const config = cargarConfig();
 const CLAVE = config.clave;
-const PUERTO = config.puerto;
+const PUERTO = Number(process.env.AG_PORT || config.puerto);
 
 function guardarConfig() {
   try {
@@ -475,6 +516,541 @@ function crearCarpeta(padre, nombre) {
   if (!real) throw new Error("No se pudo usar esa carpeta.");
   return real;
 }
+
+// ---------------------------------------------------------------------------
+// Archivos del proyecto (arbol, lectura y escritura)
+// ---------------------------------------------------------------------------
+
+const IGNORAR = new Set([
+  ".git",
+  "node_modules",
+  ".next",
+  "dist",
+  "build",
+  ".cache",
+  "__pycache__",
+  ".gradle",
+  ".dart_tool",
+  ".idea",
+  ".venv",
+  "venv",
+  "Pods",
+  "vendor",
+  "target",
+  ".expo",
+]);
+
+const MAX_ARCHIVOS_ARBOL = 2500;
+const MAX_PROFUNDIDAD = 14;
+const MAX_TAMANO_TEXTO = 12 * 1024 * 1024;
+const MAX_TAMANO_SYNC = 8 * 1024 * 1024;
+
+function rutaSegura(carpeta, rel) {
+  if (typeof rel !== "string" || !rel || rel.includes("\0")) return null;
+  const limpio = rel.replace(/\\/g, "/").replace(/^\/+/, "");
+  const partes = limpio.split("/").filter(Boolean);
+  if (partes.length === 0) return null;
+  if (partes.some((p) => p === ".." || p === ".git")) return null;
+  const abs = path.resolve(carpeta, partes.join("/"));
+  if (abs !== carpeta && !abs.startsWith(carpeta + path.sep)) return null;
+  return abs;
+}
+
+function relativa(carpeta, abs) {
+  return path.relative(carpeta, abs).split(path.sep).join("/");
+}
+
+const cacheHash = new Map();
+
+function hashArchivo(abs, stats) {
+  const clave = `${stats.size}:${Math.trunc(stats.mtimeMs)}`;
+  const guardado = cacheHash.get(abs);
+  if (guardado && guardado.clave === clave) return guardado.hash;
+  try {
+    const h = crypto
+      .createHash("sha1")
+      .update(fs.readFileSync(abs))
+      .digest("hex");
+    cacheHash.set(abs, { clave, hash: h });
+    if (cacheHash.size > 6000) cacheHash.clear();
+    return h;
+  } catch {
+    return "";
+  }
+}
+
+function listarArbol(carpeta) {
+  const archivos = [];
+  let truncado = false;
+
+  function recorrer(abs, nivel) {
+    if (archivos.length >= MAX_ARCHIVOS_ARBOL || nivel > MAX_PROFUNDIDAD) {
+      truncado = true;
+      return;
+    }
+    let entradas;
+    try {
+      entradas = fs.readdirSync(abs, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entradas.sort((a, b) => {
+      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+      return a.name.localeCompare(b.name, "es");
+    });
+    for (const e of entradas) {
+      if (archivos.length >= MAX_ARCHIVOS_ARBOL) {
+        truncado = true;
+        return;
+      }
+      if (e.name.startsWith(".") && e.name !== ".gitignore" && e.name !== ".env.example") {
+        if (e.isDirectory() || IGNORAR.has(e.name)) continue;
+      }
+      if (IGNORAR.has(e.name)) continue;
+      const hijo = path.join(abs, e.name);
+      if (e.isDirectory()) {
+        recorrer(hijo, nivel + 1);
+        continue;
+      }
+      if (!e.isFile()) continue;
+      let st;
+      try {
+        st = fs.statSync(hijo);
+      } catch {
+        continue;
+      }
+      const grande = st.size > 4 * 1024 * 1024;
+      archivos.push({
+        p: relativa(carpeta, hijo),
+        s: st.size,
+        m: Math.trunc(st.mtimeMs),
+        h: grande ? `g:${st.size}` : hashArchivo(hijo, st),
+        g: grande,
+      });
+    }
+  }
+
+  recorrer(carpeta, 0);
+  archivos.sort((a, b) => a.p.localeCompare(b.p, "es"));
+  return { archivos, truncado };
+}
+
+function esBinario(buffer) {
+  const limite = Math.min(buffer.length, 8000);
+  for (let i = 0; i < limite; i++) if (buffer[i] === 0) return true;
+  return false;
+}
+
+function leerArchivo(carpeta, rel) {
+  const abs = rutaSegura(carpeta, rel);
+  if (!abs) throw new Error("Ruta no valida.");
+  const st = fs.statSync(abs);
+  if (!st.isFile()) throw new Error("No es un archivo.");
+  if (st.size > MAX_TAMANO_TEXTO) throw new Error("El archivo es demasiado grande.");
+  const buffer = fs.readFileSync(abs);
+  return {
+    p: rel,
+    s: st.size,
+    m: Math.trunc(st.mtimeMs),
+    binario: esBinario(buffer),
+    texto: esBinario(buffer) ? null : buffer.toString("utf8"),
+    b64: buffer.toString("base64"),
+  };
+}
+
+function escribirArchivo(carpeta, rel, buffer) {
+  const abs = rutaSegura(carpeta, rel);
+  if (!abs) throw new Error("Ruta no valida.");
+  if (buffer.length > MAX_TAMANO_SYNC) throw new Error("El archivo supera 8 MB.");
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  const temporal = `${abs}.antigem-tmp-${process.pid}`;
+  fs.writeFileSync(temporal, buffer);
+  fs.renameSync(temporal, abs);
+  return abs;
+}
+
+// ---------------------------------------------------------------------------
+// Git y GitHub (repositorio del proyecto)
+// ---------------------------------------------------------------------------
+
+const ghCache = { cuando: 0, datos: null };
+
+async function usuarioGitHub() {
+  if (Date.now() - ghCache.cuando < 60_000) return ghCache.datos;
+  let datos = { ok: false, usuario: "", error: "" };
+  try {
+    const { stdout } = await ejecutar("gh", ["api", "user", "--jq", ".login"], {
+      timeout: 12_000,
+      env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+    });
+    const usuario = String(stdout || "").trim();
+    if (usuario) datos = { ok: true, usuario, error: "" };
+  } catch (err) {
+    datos.error = String(err.stderr || err.message || "").trim().slice(0, 300);
+  }
+  ghCache.cuando = Date.now();
+  ghCache.datos = datos;
+  return datos;
+}
+
+async function gitEn(carpeta, args, timeout = 40_000) {
+  try {
+    const { stdout, stderr } = await ejecutar("git", args, {
+      cwd: carpeta,
+      timeout,
+      maxBuffer: 8 * 1024 * 1024,
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ASKPASS: "/bin/true",
+      },
+    });
+    return { ok: true, salida: String(stdout || ""), error: String(stderr || "") };
+  } catch (err) {
+    return {
+      ok: false,
+      salida: String(err.stdout || ""),
+      error: String(err.stderr || err.message || ""),
+    };
+  }
+}
+
+let credencialesGit = null;
+function asegurarCredencialesGit() {
+  if (!credencialesGit) {
+    credencialesGit = (async () => {
+      const actual = await gitEn(os.homedir(), [
+        "config",
+        "--global",
+        "--get",
+        "credential.https://github.com.helper",
+      ]);
+      if (actual.ok && actual.salida.trim()) return true;
+      try {
+        await ejecutar("gh", ["auth", "setup-git"], {
+          timeout: 20_000,
+          env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+  }
+  return credencialesGit;
+}
+
+function slugGit(texto) {
+  const base = String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-{2,}/g, "-")
+    .slice(0, 70);
+  return base || "proyecto";
+}
+
+async function identidadGit(carpeta, usuario) {
+  const nombre = await gitEn(carpeta, ["config", "user.name"]);
+  if (!nombre.ok || !nombre.salida.trim()) {
+    await gitEn(carpeta, ["config", "user.name", usuario || "AntiGem"]);
+  }
+  const correo = await gitEn(carpeta, ["config", "user.email"]);
+  if (!correo.ok || !correo.salida.trim()) {
+    await gitEn(carpeta, [
+      "config",
+      "user.email",
+      `${usuario || "antigem"}@users.noreply.github.com`,
+    ]);
+  }
+}
+
+async function estadoRepo(carpeta) {
+  const github = await usuarioGitHub();
+  const guardado = config.repos[carpeta];
+  if (!guardado) {
+    return {
+      configurado: false,
+      carpeta,
+      github,
+      autoSync: config.autoSync,
+    };
+  }
+
+  let rama = "main";
+  let cambios = 0;
+  let ultimo = null;
+  let esRepo = false;
+  try {
+    esRepo = carpetaExiste(path.join(carpeta, ".git"));
+  } catch {
+    esRepo = false;
+  }
+
+  if (esRepo) {
+    const r = await gitEn(carpeta, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    if (r.ok && r.salida.trim()) rama = r.salida.trim();
+    const st = await gitEn(carpeta, ["status", "--porcelain"]);
+    if (st.ok) {
+      cambios = st.salida.split("\n").filter((x) => x.trim()).length;
+    }
+    const lg = await gitEn(carpeta, [
+      "log",
+      "-1",
+      "--format=%h%x1f%s%x1f%ct",
+    ]);
+    if (lg.ok && lg.salida.trim()) {
+      const [hash, mensaje, cuando] = lg.salida.trim().split("\x1f");
+      ultimo = { hash, mensaje, cuando: Number(cuando) * 1000 };
+    }
+  }
+
+  return {
+    configurado: true,
+    carpeta,
+    nombre: guardado.nombre,
+    url: guardado.url,
+    auto: guardado.auto !== false,
+    autoSync: config.autoSync,
+    rama,
+    cambios,
+    ultimo,
+    esRepo,
+    github,
+  };
+}
+
+async function repoDisponible(usuario, nombre) {
+  try {
+    await ejecutar("gh", ["repo", "view", `${usuario}/${nombre}`, "--json", "name"], {
+      timeout: 15_000,
+      env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const repoEnCurso = new Set();
+
+async function crearRepo(carpeta, nombrePedido) {
+  if (repoEnCurso.has(carpeta)) throw new Error("El repositorio se esta creando.");
+  repoEnCurso.add(carpeta);
+  try {
+    const base = rutaUsable(carpeta);
+    if (!base) throw new Error("La carpeta no se puede usar.");
+    const github = await usuarioGitHub();
+    if (!github.ok) {
+      throw new Error(
+        "GitHub no esta disponible en el telefono. Ejecuta 'gh auth login' en AntiGem.",
+      );
+    }
+
+    const yaEsRepo = carpetaExiste(path.join(base, ".git"));
+    if (!yaEsRepo) {
+      const init = await gitEn(base, ["init", "-b", "main"]);
+      if (!init.ok && !/already exists/i.test(init.error)) {
+        throw new Error(`No se pudo iniciar git: ${init.error.slice(0, 200)}`);
+      }
+    }
+
+    await identidadGit(base, github.usuario);
+
+    const ignorar = path.join(base, ".gitignore");
+    if (!fs.existsSync(ignorar)) {
+      fs.writeFileSync(
+        ignorar,
+        [
+          "node_modules/",
+          ".next/",
+          "dist/",
+          "build/",
+          ".cache/",
+          "__pycache__/",
+          ".venv/",
+          "*.log",
+          ".DS_Store",
+          "Thumbs.db",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+    }
+
+    let rama = "main";
+    const r = await gitEn(base, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    if (r.ok && r.salida.trim()) rama = r.salida.trim();
+
+    const add = await gitEn(base, ["add", "-A"]);
+    if (!add.ok) throw new Error(`No se pudo preparar git: ${add.error.slice(0, 200)}`);
+    const hayHead = await gitEn(base, ["rev-parse", "--verify", "HEAD"]);
+    const commit = await gitEn(base, [
+      "commit",
+      "-m",
+      "Proyecto creado desde AntiGem",
+      "--no-gpg-sign",
+    ]);
+    if (!commit.ok && !/nothing to commit|no changes added/i.test(commit.error)) {
+      throw new Error(`No se pudo crear el commit: ${commit.error.slice(0, 200)}`);
+    }
+
+    let url = "";
+    const remoto = await gitEn(base, ["remote", "get-url", "origin"]);
+    if (remoto.ok && remoto.salida.trim()) {
+      url = remoto.salida.trim();
+    } else {
+      let nombre = slugGit(nombrePedido || path.basename(base));
+      if (!nombre.startsWith("antigem-")) nombre = `antigem-${nombre}`;
+      let elegido = nombre;
+      for (let i = 2; i <= 25; i++) {
+        if (!(await repoDisponible(github.usuario, elegido))) break;
+        elegido = `${nombre}-${i}`;
+      }
+      if (await repoDisponible(github.usuario, elegido)) {
+        throw new Error("No se encontro un nombre libre para el repositorio.");
+      }
+      await asegurarCredencialesGit();
+      const creado = await ejecutar(
+        "gh",
+        [
+          "repo",
+          "create",
+          `${github.usuario}/${elegido}`,
+          "--public",
+          "--source",
+          base,
+          "--remote",
+          "origin",
+          "--description",
+          "Proyecto creado con AntiGem",
+          "--push",
+        ],
+        {
+          cwd: base,
+          timeout: 90_000,
+          maxBuffer: 8 * 1024 * 1024,
+          env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+        },
+      );
+      url =
+        String(creado.stdout || "")
+          .split("\n")
+          .map((x) => x.trim())
+          .find((x) => x.startsWith("https://github.com/")) ||
+        `https://github.com/${github.usuario}/${elegido}`;
+    }
+
+    await asegurarCredencialesGit();
+    const push = await gitEn(base, ["push", "-u", "origin", rama], 90_000);
+    if (!push.ok) {
+      throw new Error(
+        `El repositorio se creo pero no se pudo subir: ${push.error.slice(0, 240)}`,
+      );
+    }
+
+    config.repos[base] = {
+      nombre: path.basename(base),
+      url,
+      auto: true,
+      cuando: Date.now(),
+    };
+    config.carpetas = [base, ...config.carpetas.filter((c) => c !== base)];
+    guardarConfig();
+    return await estadoRepo(base);
+  } finally {
+    repoEnCurso.delete(carpeta);
+  }
+}
+
+const commitsEnCurso = new Set();
+
+async function commitYEmpuje(carpeta) {
+  if (commitsEnCurso.has(carpeta)) return;
+  const repo = config.repos[carpeta];
+  if (!repo) return;
+  commitsEnCurso.add(carpeta);
+  try {
+    const github = await usuarioGitHub();
+    await identidadGit(carpeta, github.usuario);
+
+    const add = await gitEn(carpeta, ["add", "-A"]);
+    if (!add.ok) return;
+
+    const hora = new Date().toLocaleTimeString("es", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const commit = await gitEn(carpeta, [
+      "commit",
+      "-m",
+      `AntiGem: cambios automaticos (${hora})`,
+      "--no-gpg-sign",
+    ]);
+    if (!commit.ok && !/nothing to commit|no changes added/i.test(commit.error)) {
+      return;
+    }
+
+    const rama = await gitEn(carpeta, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    const nombreRama = rama.ok && rama.salida.trim() ? rama.salida.trim() : "main";
+
+    await asegurarCredencialesGit();
+    let push = await gitEn(carpeta, ["push", "origin", nombreRama], 90_000);
+    if (!push.ok && /has no upstream|no upstream branch/i.test(push.error)) {
+      push = await gitEn(carpeta, ["push", "-u", "origin", nombreRama], 90_000);
+    }
+    if (push.ok) {
+      const lg = await gitEn(carpeta, ["log", "-1", "--format=%h%x1f%s%x1f%ct"]);
+      if (lg.ok && lg.salida.trim()) {
+        const [hash, mensaje, cuando] = lg.salida.trim().split("\x1f");
+        repo.ultimo = { hash, mensaje, cuando: Number(cuando) * 1000 };
+        repo.error = "";
+        guardarConfig();
+      }
+    } else if (push.error) {
+      repo.error = push.error.slice(0, 300);
+      guardarConfig();
+    }
+  } finally {
+    commitsEnCurso.delete(carpeta);
+  }
+}
+
+const esperaRepo = new Map();
+
+async function revisarRepos() {
+  if (!config.autoSync) return;
+  for (const [carpeta, repo] of Object.entries(config.repos)) {
+    if (!repo || repo.auto === false || !carpetaExiste(carpeta)) continue;
+    const st = await gitEn(carpeta, ["status", "--porcelain"]);
+    if (!st.ok) {
+      if (/not a git repository/i.test(st.error)) {
+        delete config.repos[carpeta];
+        guardarConfig();
+      }
+      continue;
+    }
+    if (!st.salida.trim()) continue;
+    clearTimeout(esperaRepo.get(carpeta));
+    esperaRepo.set(
+      carpeta,
+      setTimeout(() => {
+        esperaRepo.delete(carpeta);
+        commitYEmpuje(carpeta).catch((err) =>
+          console.error("Repo:", err.message),
+        );
+      }, 6000),
+    );
+  }
+}
+
+const intervaloRepos = setInterval(() => {
+  revisarRepos().catch(() => {});
+}, 8000);
+intervaloRepos.unref();
+
 
 // ---------------------------------------------------------------------------
 // Paginas propias (login, trabajo y errores) - todo incrustado, sin internet
@@ -881,6 +1457,353 @@ async function manejarTrabajo(req, res, url) {
 }
 
 // ---------------------------------------------------------------------------
+// API propia de la interfaz de escritorio
+// ---------------------------------------------------------------------------
+
+function enviarJson(res, estado, datos) {
+  const cuerpo = Buffer.from(JSON.stringify(datos), "utf8");
+  res.writeHead(estado, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": String(cuerpo.length),
+    "cache-control": "no-store",
+  });
+  res.end(cuerpo);
+}
+
+function leerJson(req, limite = 26 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const trozos = [];
+    let tam = 0;
+    req.on("data", (t) => {
+      tam += t.length;
+      if (tam > limite) {
+        reject(new Error("Cuerpo demasiado grande"));
+        req.destroy();
+        return;
+      }
+      trozos.push(t);
+    });
+    req.on("end", () => {
+      try {
+        const texto = Buffer.concat(trozos).toString("utf8");
+        resolve(texto ? JSON.parse(texto) : {});
+      } catch {
+        reject(new Error("JSON no valido"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function usuarioGitHubRapido() {
+  if (ghCache.datos && Date.now() - ghCache.cuando < 60_000) return ghCache.datos;
+  usuarioGitHub().catch(() => {});
+  return ghCache.datos || { ok: false, usuario: "", pendiente: true };
+}
+
+async function estadoRepoRapido(carpeta) {
+  const github = usuarioGitHubRapido();
+  const guardado = config.repos[carpeta];
+  if (!guardado) return { configurado: false, carpeta, github, autoSync: config.autoSync };
+
+  let rama = "main";
+  let cambios = 0;
+  let ultimo = null;
+  const esRepo = carpetaExiste(path.join(carpeta, ".git"));
+  if (esRepo) {
+    const r = await gitEn(carpeta, ["rev-parse", "--abbrev-ref", "HEAD"], 8000);
+    if (r.ok && r.salida.trim()) rama = r.salida.trim();
+    const st = await gitEn(carpeta, ["status", "--porcelain"], 8000);
+    if (st.ok) cambios = st.salida.split("\n").filter((x) => x.trim()).length;
+    const lg = await gitEn(carpeta, ["log", "-1", "--format=%h%x1f%s%x1f%ct"], 8000);
+    if (lg.ok && lg.salida.trim()) {
+      const [hash, mensaje, cuando] = lg.salida.trim().split("\x1f");
+      ultimo = { hash, mensaje, cuando: Number(cuando) * 1000 };
+    }
+  }
+  return {
+    configurado: true,
+    carpeta,
+    nombre: guardado.nombre,
+    url: guardado.url,
+    auto: guardado.auto !== false,
+    autoSync: config.autoSync,
+    rama,
+    cambios,
+    ultimo,
+    esRepo,
+    error: guardado.error || "",
+    github,
+  };
+}
+
+async function estadoCompleto(req) {
+  const carpeta = carpetaDeCookie(req);
+  const datos = {
+    ok: true,
+    version: 3,
+    carpeta,
+    nombre: carpeta ? path.basename(carpeta) : "",
+    opencode: Boolean(objetivoActual()),
+    recientes: config.carpetas.filter((c) => carpetaExiste(c)).map((c) => ({
+      ruta: c,
+      nombre: path.basename(c) || c,
+    })),
+    proyectosRaiz: config.proyectosRaiz,
+    autoSync: config.autoSync,
+    github: usuarioGitHubRapido(),
+  };
+  if (carpeta) datos.repo = await estadoRepoRapido(carpeta);
+  return datos;
+}
+
+async function manejarApi(req, res, url) {
+  const ruta = url.pathname;
+  const metodo = req.method || "GET";
+
+  try {
+    if (ruta === "/__api/estado" && (metodo === "GET" || metodo === "HEAD")) {
+      enviarJson(res, 200, await estadoCompleto(req));
+      return true;
+    }
+
+    if (ruta === "/__api/carpetas" && (metodo === "GET" || metodo === "HEAD")) {
+      const p = navegar(url.searchParams.get("p") || "");
+      const raiz = raizDe(p);
+      const nivel = p.slice(raiz.length).split("/").filter(Boolean);
+      let acumulado = raiz;
+      const migas = [{ nombre: nombreRaiz(raiz), ruta: raiz }];
+      for (const parte of nivel) {
+        acumulado += path.sep + parte;
+        migas.push({ nombre: parte, ruta: acumulado });
+      }
+      enviarJson(res, 200, {
+        ok: true,
+        p,
+        raiz,
+        migas,
+        libres: formatoLibre(p),
+        hijos: subcarpetas(p).map((n) => ({ nombre: n, ruta: path.join(p, n) })),
+        recientes: config.carpetas
+          .filter((c) => carpetaExiste(c))
+          .map((c) => ({ ruta: c, nombre: path.basename(c) || c })),
+      });
+      return true;
+    }
+
+    if (ruta === "/__api/carpeta" && metodo === "POST") {
+      const cuerpo = await leerJson(req, 64 * 1024);
+      let elegida = null;
+      if (cuerpo.accion === "crear") {
+        let padre = cuerpo.padre ? rutaUsable(String(cuerpo.padre)) : null;
+        if (!padre) {
+          const raizProyectos = config.proyectosRaiz;
+          fs.mkdirSync(raizProyectos, { recursive: true });
+          padre = rutaUsable(raizProyectos);
+        }
+        if (!padre) throw new Error("Elige una carpeta padre valida.");
+        elegida = crearCarpeta(padre, String(cuerpo.nombre || ""));
+      } else {
+        elegida = rutaUsable(String(cuerpo.carpeta || ""));
+        if (!elegida) throw new Error("Esa carpeta no se puede usar.");
+      }
+      recordarCarpeta(elegida);
+      await registrarProyecto(elegida);
+      res.setHeader("set-cookie", crearCookieCarpeta(elegida));
+      enviarJson(res, 200, {
+        ok: true,
+        carpeta: elegida,
+        nombre: path.basename(elegida),
+      });
+      return true;
+    }
+
+    if (ruta === "/__api/fs/lista" && (metodo === "GET" || metodo === "HEAD")) {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      const { archivos, truncado } = listarArbol(carpeta);
+      enviarJson(res, 200, {
+        ok: true,
+        carpeta,
+        nombre: path.basename(carpeta),
+        archivos,
+        truncado,
+      });
+      return true;
+    }
+
+    if (ruta === "/__api/fs/archivo" && metodo === "GET") {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      const archivo = leerArchivo(carpeta, url.searchParams.get("p") || "");
+      enviarJson(res, 200, { ok: true, archivo });
+      return true;
+    }
+
+    if (ruta === "/__api/fs/archivo" && metodo === "PUT") {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      const cuerpo = await leerJson(req);
+      const buffer =
+        typeof cuerpo.b64 === "string"
+          ? Buffer.from(cuerpo.b64, "base64")
+          : Buffer.from(String(cuerpo.texto ?? ""), "utf8");
+      const abs = escribirArchivo(carpeta, String(cuerpo.p || ""), buffer);
+      const st = fs.statSync(abs);
+      enviarJson(res, 200, {
+        ok: true,
+        p: relativa(carpeta, abs),
+        s: st.size,
+        m: Math.trunc(st.mtimeMs),
+        h: hashArchivo(abs, st),
+      });
+      return true;
+    }
+
+    if (ruta === "/__api/fs/borrar" && metodo === "POST") {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      const cuerpo = await leerJson(req, 64 * 1024);
+      const abs = rutaSegura(carpeta, String(cuerpo.p || ""));
+      if (!abs) throw new Error("Ruta no valida.");
+      fs.unlinkSync(abs);
+      enviarJson(res, 200, { ok: true, p: cuerpo.p });
+      return true;
+    }
+
+    if (ruta === "/__api/fs/descargar" && metodo === "GET") {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      const abs = rutaSegura(carpeta, url.searchParams.get("p") || "");
+      if (!abs || !fs.existsSync(abs)) {
+        res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+        res.end("No existe");
+        return true;
+      }
+      const nombre = path.basename(abs);
+      res.writeHead(200, {
+        "content-type": "application/octet-stream",
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(nombre)}`,
+        "cache-control": "no-store",
+      });
+      fs.createReadStream(abs).pipe(res);
+      return true;
+    }
+
+    if (ruta === "/__api/pc/subir" && metodo === "POST") {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      const cuerpo = await leerJson(req);
+      const archivos = Array.isArray(cuerpo.archivos) ? cuerpo.archivos : [];
+      const escritos = [];
+      const errores = [];
+      for (const a of archivos.slice(0, 200)) {
+        try {
+          const buffer = Buffer.from(String(a.b64 || ""), "base64");
+          const abs = escribirArchivo(carpeta, String(a.p || ""), buffer);
+          const st = fs.statSync(abs);
+          escritos.push({ p: relativa(carpeta, abs), h: hashArchivo(abs, st) });
+        } catch (err) {
+          errores.push({ p: a.p, error: err.message });
+        }
+      }
+      enviarJson(res, 200, { ok: true, escritos, errores });
+      return true;
+    }
+
+    if (ruta === "/__api/pc/borrar" && metodo === "POST") {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      const cuerpo = await leerJson(req, 256 * 1024);
+      const borrados = [];
+      for (const p of (Array.isArray(cuerpo.archivos) ? cuerpo.archivos : []).slice(0, 200)) {
+        try {
+          const abs = rutaSegura(carpeta, String(p || ""));
+          if (abs && fs.existsSync(abs) && fs.statSync(abs).isFile()) fs.unlinkSync(abs);
+          borrados.push(p);
+        } catch {
+          // Se ignora: puede que ya no exista.
+        }
+      }
+      enviarJson(res, 200, { ok: true, borrados });
+      return true;
+    }
+
+    if (ruta === "/__api/repo" && (metodo === "GET" || metodo === "HEAD")) {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      enviarJson(res, 200, { ok: true, repo: await estadoRepoRapido(carpeta) });
+      return true;
+    }
+
+    if (ruta === "/__api/repo" && metodo === "POST") {
+      const carpeta = carpetaDeCookie(req);
+      if (!carpeta) {
+        enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
+        return true;
+      }
+      const cuerpo = await leerJson(req, 64 * 1024);
+      const accion = String(cuerpo.accion || "estado");
+
+      if (accion === "crear") {
+        const repo = await crearRepo(carpeta, cuerpo.nombre || path.basename(carpeta));
+        enviarJson(res, 200, { ok: true, repo });
+        return true;
+      }
+      if (accion === "sincronizar") {
+        await commitYEmpuje(carpeta);
+        enviarJson(res, 200, { ok: true, repo: await estadoRepoRapido(carpeta) });
+        return true;
+      }
+      if (accion === "auto") {
+        if (config.repos[carpeta]) {
+          config.repos[carpeta].auto = Boolean(cuerpo.auto);
+          guardarConfig();
+        }
+        enviarJson(res, 200, { ok: true, repo: await estadoRepoRapido(carpeta) });
+        return true;
+      }
+      if (accion === "olvidar") {
+        delete config.repos[carpeta];
+        guardarConfig();
+        enviarJson(res, 200, { ok: true, repo: await estadoRepoRapido(carpeta) });
+        return true;
+      }
+      throw new Error("Accion desconocida.");
+    }
+
+    return false;
+  } catch (err) {
+    enviarJson(res, 400, { ok: false, error: err.message || "Error" });
+    return true;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Proxy
 // ---------------------------------------------------------------------------
 
@@ -1253,7 +2176,8 @@ const servidor = http.createServer(async (req, res) => {
       JSON.stringify({
         conector: true,
         opencode: Boolean(target),
-        version: 2,
+        version: 3,
+        interfaz: "escritorio",
       }),
     );
     return;
@@ -1325,15 +2249,68 @@ const servidor = http.createServer(async (req, res) => {
   ) {
     res.writeHead(303, {
       "set-cookie": borrarCookieCarpeta(),
-      location: "/__work",
+      location: "/",
       "cache-control": "no-store",
     });
     res.end();
     return;
   }
 
+  // La pantalla antigua de carpetas ahora es la misma interfaz nueva.
   if (ruta === "/__work") {
-    await manejarTrabajo(req, res, url);
+    res.writeHead(303, { location: "/", "cache-control": "no-store" });
+    res.end();
+    return;
+  }
+
+  if (ruta.startsWith("/__api/")) {
+    const manejado = await manejarApi(req, res, url);
+    if (manejado) return;
+    enviarJson(res, 404, { ok: false, error: "No existe" });
+    return;
+  }
+
+  if (ruta.startsWith("/__ui/")) {
+    const nombre = ruta.slice("/__ui/".length);
+    if (!/^[A-Za-z0-9._-]+$/.test(nombre)) {
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      res.end("No existe");
+      return;
+    }
+    const abs = path.join(UI_DIR, nombre);
+    let st = null;
+    try {
+      st = fs.statSync(abs);
+    } catch {
+      st = null;
+    }
+    if (!st || !st.isFile()) {
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      res.end("No existe");
+      return;
+    }
+    const tipos = {
+      ".html": "text/html; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".js": "application/javascript; charset=utf-8",
+      ".svg": "image/svg+xml",
+      ".png": "image/png",
+      ".ico": "image/x-icon",
+      ".json": "application/json; charset=utf-8",
+    };
+    res.writeHead(200, {
+      "content-type": tipos[path.extname(nombre)] || "application/octet-stream",
+      "content-length": String(st.size),
+      "cache-control": "no-store",
+      "x-frame-options": "DENY",
+    });
+    fs.createReadStream(abs).pipe(res);
+    return;
+  }
+
+  if (ruta === "/favicon.ico") {
+    res.writeHead(204);
+    res.end();
     return;
   }
 
@@ -1342,17 +2319,27 @@ const servidor = http.createServer(async (req, res) => {
     (req.headers.accept || "").includes("text/html") ||
     req.headers["sec-fetch-dest"] === "document";
 
-  // Sin carpeta elegida no se entra a la interfaz: primero se pregunta.
+  // La interfaz de escritorio se sirve siempre; si no hay carpeta, la propia
+  // pagina muestra el selector de proyectos.
   if (
-    !carpeta &&
+    ruta === "/" &&
     esDocumento &&
     (req.method === "GET" || req.method === "HEAD")
   ) {
-    res.writeHead(303, {
-      location: "/__work",
+    let html = "";
+    try {
+      html = fs.readFileSync(path.join(UI_DIR, "index.html"), "utf8");
+    } catch {
+      res.writeHead(500, { "content-type": "text/html; charset=utf-8" });
+      res.end(paginaError("Falta la interfaz", "No se encontro la carpeta <code>ui/</code> del conector."));
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
+      "x-frame-options": "DENY",
     });
-    res.end();
+    res.end(req.method === "HEAD" ? "" : html);
     return;
   }
 

@@ -1,5 +1,9 @@
 # AntiGem PC Connector - lanzador para Windows
-# Comprueba que el telefono responde y abre el navegador.
+#
+# 1. Comprueba que el telefono responde.
+# 2. Abre un puerto local seguro (127.0.0.1) que reenvia al telefono.
+# 3. Abre Chrome/Edge en esa direccion para poder elegir una carpeta del PC.
+#
 # No necesita instalar nada: usa PowerShell, incluido en Windows 10/11.
 
 $ErrorActionPreference = "Stop"
@@ -7,6 +11,61 @@ $ErrorActionPreference = "Stop"
 $dir      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ipFile   = Join-Path $dir "telefono.txt"
 $portFile = Join-Path $dir "puerto.txt"
+$pidFile  = Join-Path $dir "tunel.pid"
+$tunel    = Join-Path $dir "Tunel-PC.ps1"
+
+function Escribir-Titulo {
+    Write-Host ""
+    Write-Host "  AntiGem PC Connector" -ForegroundColor Cyan
+    Write-Host "  --------------------" -ForegroundColor Cyan
+    Write-Host ""
+}
+
+function Parar-TunelAnterior {
+    if (Test-Path $pidFile) {
+        $viejo = (Get-Content $pidFile -Raw).Trim()
+        if ($viejo -match "^\d+$") {
+            try {
+                $proceso = Get-Process -Id ([int]$viejo) -ErrorAction SilentlyContinue
+                if ($proceso) { Stop-Process -Id ([int]$viejo) -Force -ErrorAction SilentlyContinue }
+            } catch { }
+        }
+        Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+    }
+    # Tambien cierra tuneles viejos que perdieron su archivo de PID.
+    try {
+        $viejos = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction Stop |
+            Where-Object { $_.CommandLine -and $_.CommandLine -like "*Tunel-PC.ps1*" }
+        foreach ($v in $viejos) {
+            if ($v.ProcessId -ne $PID) {
+                Stop-Process -Id $v.ProcessId -Force -ErrorAction SilentlyContinue
+            }
+        }
+    } catch { }
+}
+
+function Probar-Puerto([int]$p) {
+    try {
+        $c = New-Object System.Net.Sockets.TcpClient
+        $iar = $c.BeginConnect("127.0.0.1", $p, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne(700)) { $c.Close(); return $false }
+        $c.EndConnect($iar)
+        $c.Close()
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Leer-Salud([int]$p) {
+    try {
+        $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$p/__health" -TimeoutSec 2
+        if ($r.StatusCode -eq 200) { return ($r.Content | ConvertFrom-Json) }
+    } catch { }
+    return $null
+}
+
+Escribir-Titulo
 
 $puerto = 4096
 if (Test-Path $portFile) {
@@ -20,10 +79,6 @@ if (Test-Path $ipFile) {
 }
 
 if ([string]::IsNullOrWhiteSpace($ip)) {
-    Write-Host ""
-    Write-Host "  AntiGem PC Connector" -ForegroundColor Cyan
-    Write-Host "  --------------------" -ForegroundColor Cyan
-    Write-Host ""
     Write-Host "  Escribe la IP que muestra el telefono al iniciar el conector."
     Write-Host "  Ejemplo: 192.168.1.50"
     Write-Host ""
@@ -67,15 +122,19 @@ Set-Content -Path $ipFile -Value $ip -NoNewline
 Set-Content -Path $portFile -Value $puerto -NoNewline
 
 $base = "http://${ip}:${puerto}/"
-Write-Host ""
 Write-Host "  Comprobando el telefono en $base ..." -ForegroundColor Gray
 
 $ok = $false
+$version = 0
+$detalle = ""
 try {
     $r = Invoke-WebRequest -UseBasicParsing -Uri "${base}__health" -TimeoutSec 6
     if ($r.StatusCode -eq 200) {
         $datos = $r.Content | ConvertFrom-Json
-        if ($datos.conector -eq $true) { $ok = $true }
+        if ($datos.conector -eq $true) {
+            $ok = $true
+            if ($datos.version) { $version = [int]$datos.version }
+        }
         if ($ok -and $datos.opencode -ne $true) {
             Write-Host ""
             Write-Host "  El conector responde, pero OpenCode no esta activo." -ForegroundColor Yellow
@@ -106,8 +165,88 @@ if (-not $ok) {
     exit 1
 }
 
-Write-Host "  Conexion correcta. Abriendo el navegador..." -ForegroundColor Green
-Write-Host "  En el navegador se pregunta en que carpeta del telefono crear los archivos." -ForegroundColor Gray
+if ($version -lt 3) {
+    Write-Host ""
+    Write-Host "  Aviso: el conector del telefono es antiguo (version $version)." -ForegroundColor Yellow
+    Write-Host "  Copia de nuevo la carpeta 'PC conector' al telefono para tener la interfaz nueva." -ForegroundColor Yellow
+}
 
-# preguntar=1 obliga a elegir la carpeta de trabajo en cada conexion.
-Start-Process "${base}?preguntar=1"
+if (-not (Test-Path $tunel)) {
+    Write-Host ""
+    Write-Host "  Falta el archivo Tunel-PC.ps1 junto a este lanzador." -ForegroundColor Red
+    Read-Host "  Pulsa Enter para cerrar"
+    exit 1
+}
+
+# Cerrar un tunel anterior evita quedarse con la IP antigua o el puerto ocupado.
+Parar-TunelAnterior
+
+Write-Host "  Abriendo la conexion local segura..." -ForegroundColor Gray
+
+$local = 0
+$relay = $null
+
+foreach ($p in 4096..4110) {
+    # Si otro programa ocupa el puerto, se prueba el siguiente.
+    if (Probar-Puerto $p) { continue }
+
+    $argumentos = @(
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-WindowStyle", "Hidden",
+        "-File", "`"$tunel`"",
+        "-LocalPort", "$p",
+        "-RemoteHost", "`"$ip`"",
+        "-RemotePort", "$puerto"
+    )
+
+    try {
+        $relay = Start-Process -FilePath "powershell.exe" -ArgumentList $argumentos -WindowStyle Hidden -PassThru
+    } catch {
+        $relay = $null
+        continue
+    }
+
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 250
+        $salud = Leer-Salud $p
+        if ($salud -and $salud.conector -eq $true) {
+            $local = $p
+            break
+        }
+        if ($relay.HasExited) { break }
+    }
+
+    if ($local -ne 0) { break }
+
+    if ($relay -and -not $relay.HasExited) {
+        Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
+    }
+    $relay = $null
+}
+
+if ($local -eq 0) {
+    Write-Host ""
+    Write-Host "  No se pudo abrir un puerto local para la conexion segura." -ForegroundColor Red
+    Write-Host "  Cierra otros programas que usen los puertos 4096 a 4110 y reintenta." -ForegroundColor Yellow
+    Read-Host "  Pulsa Enter para cerrar"
+    exit 1
+}
+
+if ($relay -and -not $relay.HasExited) {
+    Set-Content -Path $pidFile -Value $relay.Id -NoNewline
+}
+
+$enlace = "http://127.0.0.1:${local}/?preguntar=1"
+
+Write-Host ""
+Write-Host "  Conexion correcta." -ForegroundColor Green
+Write-Host "  Direccion local: http://127.0.0.1:$local" -ForegroundColor Gray
+Write-Host ""
+Write-Host "  Se abre el navegador y se pregunta en que carpeta del telefono trabajar." -ForegroundColor Gray
+Write-Host "  En la pestana 'PC' puedes vincular una carpeta real de Windows." -ForegroundColor Gray
+Write-Host "  La conexion local sigue abierta aunque cierres esta ventana." -ForegroundColor DarkGray
+Write-Host "  Para cerrarla: Desconectar-PC.bat" -ForegroundColor DarkGray
+Write-Host ""
+
+Start-Process $enlace

@@ -65,6 +65,15 @@ echo ""
       for (const p of lista.slice(0, 5)) console.log("    - " + p);
       console.log("");
     }
+    const repos = c.repos && typeof c.repos === "object" ? Object.entries(c.repos) : [];
+    if (repos.length) {
+      console.log("  Repositorios de GitHub:");
+      for (const [carpeta, repo] of repos.slice(0, 5)) {
+        const auto = repo && repo.auto === false ? "manual" : "auto";
+        console.log("    - " + (repo && repo.url ? repo.url : carpeta) + "  (" + auto + ")");
+      }
+      console.log("");
+    }
   } catch {}
 ' "$CONFIG" 2>/dev/null
 

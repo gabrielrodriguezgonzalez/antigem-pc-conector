@@ -1,30 +1,40 @@
 # AntiGem PC Connector
 
-Controla **OpenCode**, que corre dentro de **AntiGem en tu teléfono**, desde el
-navegador de tu **PC con Windows**, usando la misma Wi-Fi.
+Trabaja con **OpenCode** (el agente que corre dentro de **AntiGem en tu
+teléfono**) desde una **interfaz de escritorio** en el navegador de tu **PC con
+Windows**, usando la misma Wi-Fi.
 
-Sin VS Code. Sin SSH. Sin instalar OpenCode en el PC. Solo el navegador.
+Sin VS Code. Sin SSH. Sin instalar nada en el PC. Solo el navegador.
 
 [Repositorio en GitHub](https://github.com/Yandrox/antigem-pc-conector) · Licencia MIT
 
 ```
-PC (Chrome / Edge)  --- Wi-Fi --->  Teléfono: conector (puerto 4096)  --->  OpenCode de AntiGem
+PC (Chrome / Edge)  --- Wi-Fi --->  Teléfono: conector (4096)  --->  OpenCode de AntiGem
+        ^                                     |
+        |  tunel local 127.0.0.1 (solo PC)    +-->  carpeta del teléfono
+        +-------------------------------------+-->  GitHub (repositorio público)
 ```
 
 El conector encuentra solo el servidor de OpenCode que ya está corriendo, pide
-una clave antes de dejar entrar y **pregunta en qué carpeta del teléfono se van
-a crear los archivos**. Después reenvía todo (incluido el streaming) a esa
-carpeta. Las sesiones son las mismas que ves en el teléfono.
+una clave antes de dejar entrar y ofrece una interfaz propia con:
+
+- **Chat** con el agente, con streaming, herramientas, permisos y modelos.
+- **Archivos**: árbol, visor y editor del proyecto (Ctrl+S guarda).
+- **Repo**: repositorio público en GitHub creado solo, con subida automática.
+- **PC**: vincula una carpeta real de Windows y sincroniza en ambos sentidos.
 
 ---
 
 ## Requisitos
 
 - Teléfono Android con **AntiGem** y **OpenCode** funcionando.
-- PC con **Windows 10 u 11** y Chrome o Edge.
+- PC con **Windows 10 u 11** y **Chrome o Edge**.
 - Teléfono y PC en la **misma Wi-Fi**.
 - **AntiGem abierto** en el teléfono mientras uses el PC.
-- No hace falta internet: todo va por tu red local.
+- Para GitHub: sesión iniciada en el teléfono con `gh auth login` (el conector
+  usa esa cuenta).
+- No hace falta internet para trabajar: todo va por tu red local. Solo la
+  subida a GitHub necesita conexión.
 
 ---
 
@@ -34,7 +44,7 @@ Abre el terminal de AntiGem, entra en la carpeta del conector y ejecuta
 (si la guardaste en otro sitio, usa esa ruta):
 
 ```bash
-cd /storage/emulated/0/Download/antigem-pc-conector
+cd "/storage/emulated/0/Download/AntiGem/PC conector"
 bash iniciar.sh
 ```
 
@@ -47,7 +57,7 @@ La primera vez se crea `config.json` con una clave. Verás algo así:
   Proceso:  activo (PID 12345)
   Puerto:   4096
   Clave:    A7K2M9QX
-  Salud:    {"conector":true,"opencode":true,"version":2}
+  Salud:    {"conector":true,"opencode":true,"version":3,"interfaz":"escritorio"}
 
   Carpetas de trabajo (PC):
     - /storage/emulated/0/Download/AntiGem
@@ -61,7 +71,7 @@ Apunta la **IP** y la **clave**. Deja AntiGem abierto.
 | Acción | Comando |
 | --- | --- |
 | Iniciar | `bash iniciar.sh` |
-| Ver estado / IP / clave | `bash estado.sh` |
+| Ver estado / IP / clave / repos | `bash estado.sh` |
 | Detener | `bash detener.sh` |
 
 > Si reinicias el teléfono o cierras AntiGem, vuelve a ejecutar
@@ -69,31 +79,7 @@ Apunta la **IP** y la **clave**. Deja AntiGem abierto.
 
 ---
 
-## 2. Elegir dónde se crean los archivos
-
-Al entrar desde el PC, después de la clave aparece la pantalla **“Dónde se
-crean los archivos”**:
-
-- **Carpetas recientes**: las últimas que usaste, a un clic.
-- **Explorar el teléfono**: navega por las carpetas y pulsa **Usar esta
-  carpeta**.
-- **Nueva carpeta aquí**: escribe un nombre y se crea dentro de la carpeta
-  actual.
-
-La carpeta elegida queda registrada como proyecto en OpenCode y el agente
-trabaja ahí: todo lo que cree o modifique aparece en esa ruta del teléfono y lo
-ves desde el navegador del PC.
-
-Se pregunta **cada vez** que abres el lanzador del PC (la cookie de carpeta es
-de sesión). Si quieres cambiar de carpeta mientras trabajas, pulsa el botón
-**📁 nombre · cambiar** que aparece abajo a la izquierda en OpenCode.
-
-> Los archivos se guardan en el **teléfono**, porque ahí corre OpenCode. El PC
-> solo muestra y controla la sesión por la Wi-Fi.
-
----
-
-## 3. Preparar el PC (solo la primera vez)
+## 2. Preparar el PC (solo la primera vez)
 
 Copia **solo la carpeta `pc-windows`** al PC (por USB, correo, nube, etc.).
 No copies `config.json`: contiene la clave y no se necesita en el PC.
@@ -101,27 +87,108 @@ No copies `config.json`: contiene la clave y no se necesita en el PC.
 Abre **`Conectar-PC.bat`** con doble clic.
 
 - La primera vez te pide la **IP del teléfono** y la guarda en `telefono.txt`.
-- Comprueba que el teléfono responde y abre el navegador.
+- Comprueba que el teléfono responde.
+- Abre un **túnel local** en `127.0.0.1` y lanza el navegador en
+  `http://127.0.0.1:4096/?preguntar=1`. Ese túnel es necesario para que Chrome
+  permita elegir una carpeta real del PC (la API de archivos solo existe en
+  `localhost`/`127.0.0.1` o HTTPS).
 - Si Windows muestra un aviso de SmartScreen, pulsa **Más información →
-  Ejecutar de todas formas**. Son dos archivos de texto; puedes abrirlos con
+  Ejecutar de todas formas**. Son archivos de texto; puedes abrirlos con
   Notepad para ver lo que hacen.
 
-En el navegador aparece **“Entrar a OpenCode”**. Escribe la clave del teléfono.
-La sesión dura **30 días**, así que no la pide cada vez. Después eliges la
-carpeta de trabajo (sección 2).
+En el navegador aparece la pantalla de entrada. Escribe la clave del teléfono.
+La sesión dura **30 días**, así que no la pide cada vez.
+
+El túnel queda abierto aunque cierres la ventana del lanzador. Para cerrarlo,
+abre **`Desconectar-PC.bat`**.
 
 ---
 
-## 4. Uso diario
+## 3. Elegir el proyecto
+
+Cada vez que abres el lanzador se pregunta **dónde quieres trabajar hoy**:
+
+- **Nuevo proyecto**: crea una carpeta en
+  `/storage/emulated/0/Download/AntiGem/Proyectos` (configurable con
+  `proyectosRaiz` en `config.json`), la registra y crea un repositorio público
+  `antigem-<nombre>` en tu cuenta de GitHub.
+- **Carpetas recientes**: las últimas que usaste, a un clic.
+- **Explorar el teléfono**: navega por las carpetas y pulsa **Usar esta
+  carpeta**.
+- **Nueva carpeta aquí**: crea una subcarpeta dentro de la que estés viendo.
+
+La carpeta elegida queda registrada como proyecto de OpenCode y todo lo que
+cree el agente aparece ahí.
+
+> Se pregunta **cada vez** que abres el lanzador (la cookie de carpeta es de
+> sesión). Si quieres cambiar de carpeta mientras trabajas, pulsa
+> **Cambiar de proyecto** en la barra lateral.
+
+---
+
+## 4. La interfaz
+
+### Chat
+
+- Escribe y pulsa **Enter** (Shift+Enter salta de línea).
+- Los bloques de pensamiento, las herramientas y sus resultados aparecen
+  plegables.
+- Si el agente pide permiso, sale una barra para permitir una vez, siempre o
+  denegar.
+- El selector de la barra superior cambia el modelo de la sesión.
+- **Detener** interrumpe la tarea en curso.
+
+### Archivos
+
+- Árbol del proyecto con tamaño de cada archivo.
+- Clic en un archivo para verlo o editarlo. **Ctrl+S** guarda.
+- **+ Archivo** crea uno nuevo; **Borrar** lo elimina del proyecto.
+- Los cambios guardados aquí también se suben al repositorio.
+
+### Repo
+
+- Si el proyecto no está vinculado, **Crear repositorio público** hace todo:
+  git init, commit, repositorio `antigem-<nombre>` en GitHub y push.
+- Con el vínculo activo, cada cambio se confirma y sube solo unos segundos
+  después (debounce de ~6 s). Puedes desactivarlo con el interruptor o usar
+  **Sincronizar ahora**.
+- La tarjeta muestra rama, cambios pendientes y último commit.
+- **Olvidar vínculo** deja de subir, pero no borra el repositorio.
+
+> El repositorio se crea en la cuenta de GitHub configurada en el teléfono con
+> `gh auth login`. Todos los repositorios nuevos son **públicos**.
+
+### PC
+
+Permite que el proyecto viva **también en una carpeta real de Windows**.
+
+1. Pulsa **Elegir carpeta del PC** y selecciona una carpeta (mejor una nueva y
+   vacía, por ejemplo `Documentos\AntiGem\mi-app`).
+2. Chrome pide permiso; acéptalo.
+3. El conector fusiona los archivos de ambos lados y vigila los cambios.
+
+Reglas:
+
+- Lo que edites en el PC se sube al proyecto del teléfono.
+- Lo que haga el agente aparece en la carpeta del PC.
+- Si un archivo cambia en los dos lados entre dos vueltas, **gana la versión
+  del teléfono**.
+- Los archivos borrados en el teléfono también se quitan del PC.
+- Se ignoran `.git`, `node_modules`, `dist`, `build`, etc., y los archivos de
+  más de 8 MB.
+- Si cierras el navegador, deja de sincronizar hasta que lo vuelvas a abrir.
+
+> Esta pestaña necesita Chrome o Edge y haber abierto la página con el lanzador
+> (`http://127.0.0.1:...`). Firefox y Safari no permiten elegir carpetas.
+
+---
+
+## 5. Uso diario
 
 1. En el teléfono: abre AntiGem y ejecuta `bash iniciar.sh` (si no está ya).
 2. En el PC: abre `Conectar-PC.bat`.
 3. Escribe la clave (la primera vez de cada 30 días).
-4. Elige la carpeta donde se crearán los archivos y empieza a trabajar.
-
-Verás los mismos proyectos y sesiones. Puedes crear sesiones, escribir,
-revisar cambios, etc. La carpeta que elijas se aplica a los chats que abras
-desde el PC; en el teléfono sigues viendo todos los proyectos.
+4. Elige el proyecto y trabaja.
 
 Si el teléfono cambia de IP (por ejemplo, al reiniciar el router), ejecuta
 `bash estado.sh`, borra `pc-windows/telefono.txt` y vuelve a abrir el lanzador
@@ -137,6 +204,10 @@ para escribir la IP nueva.
   router. Es solo para tu red local.
 - El tráfico va por **HTTP** dentro de tu Wi-Fi (no HTTPS). No lo uses en una
   Wi-Fi pública o compartida con desconocidos.
+- El túnel del PC escucha **solo en `127.0.0.1`**: no se puede alcanzar desde
+  fuera del PC. Reenvía al teléfono; no guarda nada.
+- El repositorio de GitHub es **público** por diseño. No subas secretos: usa
+  `.env` y asegúrate de que está en `.gitignore`.
 - Para cambiar la clave: edita `config.json`, pon otra en `"clave"`, y reinicia
   con `bash detener.sh && bash iniciar.sh`. Se cierran las sesiones del PC.
 - Para cambiar el puerto: edita `"puerto"` en `config.json`, reinicia, y
@@ -162,6 +233,14 @@ para escribir la IP nueva.
   salientes). Si hace falta, permite Chrome/Edge y PowerShell en redes
   privadas.
 
+### La pestaña PC dice que el navegador no permite elegir carpetas
+
+- Usa **Chrome o Edge** actualizado.
+- Abre la página con **`Conectar-PC.bat`**, no escribiendo `http://IP:4096` a
+  mano. La API de carpetas solo funciona en `127.0.0.1`/`localhost` o HTTPS.
+- Si el túnel no arrancó, mira la ventana del lanzador: prueba con otro puerto y
+  comprueba que `Tunel-PC.ps1` está junto a `Conectar-PC.ps1`.
+
 ### “OpenCode no esta disponible”
 
 Abre **OpenCode dentro de AntiGem** y deja la app abierta. El conector detecta
@@ -172,34 +251,31 @@ el servidor solo cuando está corriendo. Luego recarga la página.
 Mira la clave con `bash estado.sh` o en `config.json`. No distingue
 mayúsculas/minúsculas: se guarda en mayúsculas.
 
+### El repositorio no se crea
+
+- Comprueba en el teléfono que `gh auth status` funciona. Si no, ejecuta
+  `gh auth login`.
+- Si el nombre está ocupado, el conector prueba `antigem-<nombre>-2`, `-3`, etc.
+- Si ya había un `.git` con otro remoto, se respeta ese remoto en vez de crear
+  otro repositorio.
+
 ### La página carga pero no responde
 
 - Recarga con **Ctrl + F5**.
 - Comprueba que el teléfono no se haya quedado sin Wi-Fi o con otra IP.
 - Reinicia el conector en el teléfono.
 
-### La carpeta que elegí no aparece
+### La carpeta del PC no muestra los cambios
 
-La carpeta se registra como proyecto al elegirla. En la pantalla de inicio de
-OpenCode pulsa **Añadir proyecto** y ábrela, o vuelve a entrar desde el
-lanzador del PC y elige otra vez. Si la carpeta está dentro de otra, búscala
-navegando.
-
-### Quiero cambiar de carpeta sin cerrar el navegador
-
-Pulsa el botón **📁 nombre · cambiar** de abajo a la izquierda. Se abre otra vez
-la pantalla de carpetas y la elección se aplica a los chats nuevos.
-
-### Elegí una carpeta pero los archivos van a otra
-
-Comprueba el botón flotante: muestra la carpeta activa. Si no es la correcta,
-púlsalo y elige de nuevo. Los chats ya abiertos conservan su carpeta; los
-nuevos usan la elegida.
+- Mantén la pestaña de AntiGem abierta: la sincronización vive en el navegador.
+- Si Chrome pide **Reconectar carpeta**, púlsalo para renovar el permiso.
+- Los archivos de más de 8 MB no se sincronizan; usa el botón **Descargar** o
+  el repositorio.
 
 ### “El puerto 4096 ya esta ocupado”
 
-Cambia el puerto en `config.json` (por ejemplo, `5000`) y reinicia. Actualiza
-`pc-windows/puerto.txt` con el nuevo número.
+El lanzador prueba automáticamente los puertos 4096 a 4110 y usa el primero
+libre. Si todos están ocupados, cierra el programa que los usa y reintenta.
 
 ### Windows bloquea el archivo .bat
 
@@ -213,13 +289,16 @@ PowerShell**.
 
 | Archivo | Para qué sirve |
 | --- | --- |
-| `server.mjs` | Conector en el teléfono (Node.js). |
+| `server.mjs` | Conector en el teléfono: interfaz, archivos, repos y túnel de API. |
+| `ui/` | Interfaz de escritorio (HTML, CSS y JavaScript). |
 | `iniciar.sh` | Arranca el conector en segundo plano. |
-| `estado.sh` | Muestra IP, puerto, clave, salud y carpetas usadas. |
+| `estado.sh` | Muestra IP, puerto, clave, salud, carpetas y repositorios. |
 | `detener.sh` | Apaga el conector. |
-| `config.json` | Se crea solo: puerto, clave y carpetas recordadas. **No compartir.** |
+| `config.json` | Se crea solo: puerto, clave, carpetas, repos y `proyectosRaiz`. **No compartir.** |
 | `pc-windows/Conectar-PC.bat` | Lanzador para Windows. |
-| `pc-windows/Conectar-PC.ps1` | Comprueba la conexión y abre el navegador con la pregunta de carpeta. |
+| `pc-windows/Conectar-PC.ps1` | Comprueba el teléfono y arranca el túnel local. |
+| `pc-windows/Tunel-PC.ps1` | Túnel TCP `127.0.0.1` → teléfono (sin instalar nada). |
+| `pc-windows/Desconectar-PC.bat` | Cierra el túnel local. |
 | `pc-windows/telefono.txt` | IP guardada (se crea en el PC). |
 | `pc-windows/puerto.txt` | Puerto guardado (se crea en el PC). |
 
@@ -230,18 +309,30 @@ PowerShell**.
 1. Busca en `/proc` el proceso `opencode serve` que AntiGem tiene corriendo y
    lee su puerto y su contraseña interna.
 2. Escucha en `0.0.0.0:4096`, es decir, en toda la red local.
-3. Muestra una página de entrada. Si la clave es correcta, guarda una cookie
+3. Muestra la pantalla de entrada. Si la clave es correcta, guarda una cookie
    `HttpOnly` de 30 días.
-4. Pregunta en qué carpeta del teléfono trabajar. La guarda en una cookie de
+4. Sirve la interfaz propia desde `ui/` y expone `/__api/*` para estado,
+   carpetas, archivos, repos y sincronización con el PC.
+5. Pregunta en qué carpeta del teléfono trabajar. La guarda en una cookie de
    sesión (por eso se pregunta cada vez), la registra como proyecto de OpenCode
-   y la recuerda en `config.json` para la lista de recientes.
-5. Añade la autenticación que espera OpenCode y reenvía las peticiones. A las
+   y la recuerda en `config.json`.
+6. Añade la autenticación que espera OpenCode y reenvía las peticiones. A las
    peticiones de sesión les pone la carpeta elegida, así los archivos se crean
-   ahí, incluidas las respuestas SSE y los WebSocket.
-6. Inyecta un reemplazo mínimo de `crypto.randomUUID`, porque los navegadores
-   solo lo ofrecen en HTTPS o en `localhost`, no en `http://IP`, y una barra
-   flotante con la carpeta activa.
-7. No modifica ni reinicia OpenCode: solo lo publica en la LAN.
+   ahí.
+7. Para GitHub usa `gh` y `git` del teléfono: crea el repositorio público, hace
+   commit y push. Un vigilante revisa cada 8 s y sube los cambios ~6 s después
+   de que terminen.
+8. En el PC, `Tunel-PC.ps1` abre un puerto en `127.0.0.1` y lo reenvía al
+   teléfono. Así Chrome considera la página “local seguro” y permite elegir una
+   carpeta de Windows con la API de archivos.
+9. No modifica ni reinicia OpenCode: solo lo publica en la LAN.
+
+### ¿Por qué el túnel en el PC?
+
+La API de carpetas de Chrome (`showDirectoryPicker`) solo existe en contextos
+seguros: HTTPS o `localhost`/`127.0.0.1`. El teléfono sirve HTTP en la LAN, así
+que el lanzador crea un puerto local que reenvía al teléfono. No hay que abrir
+nada al exterior ni instalar programas: usa PowerShell, incluido en Windows.
 
 ### ¿Por qué no el modo “Conectar a PC” de AntiGem?
 
@@ -254,6 +345,8 @@ necesita nada de eso en el PC.
 ## Desinstalar
 
 1. En el teléfono: `bash detener.sh`.
-2. Borra la carpeta del conector en el teléfono y la carpeta `pc-windows` del
+2. En el PC: abre `Desconectar-PC.bat`.
+3. Borra la carpeta del conector en el teléfono y la carpeta `pc-windows` del
    PC.
-3. Si quieres, borra la cookie del navegador para `http://IP:4096`.
+4. Si quieres, borra la cookie del navegador para `http://IP:4096` y para
+   `http://127.0.0.1:4096`.

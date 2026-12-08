@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>AntiGem · Espacio de trabajo</title>
+<link rel="stylesheet" href="/__ui/app.css">
+</head>
+<body>
+
+<!-- Pantalla de carga -->
+<div id="cargando" class="cargando">
+  <div class="logo-marca">
+    <span class="logo-punto"></span>
+    <span>AntiGem</span>
+  </div>
+  <div class="barra-carga"><span></span></div>
+  <p>Conectando con el teléfono…</p>
+</div>
+
+<!-- Selector de proyecto (sin carpeta elegida) -->
+<section id="inicio" class="inicio" hidden>
+  <header class="inicio-cabecera">
+    <div class="logo-marca grande">
+      <span class="logo-punto"></span>
+      <span>AntiGem</span>
+    </div>
+    <div class="inicio-estado" id="inicio-estado">Conexión local</div>
+  </header>
+
+  <div class="inicio-cuerpo">
+    <div class="inicio-texto">
+      <h1>¿Dónde quieres trabajar hoy?</h1>
+      <p>Elige un proyecto del teléfono o crea uno nuevo. El agente guardará los
+      archivos en esa carpeta y podrás verlos también desde el PC.</p>
+      <div class="inicio-pistas">
+        <span class="pista"><b>1</b> Elige carpeta</span>
+        <span class="pista"><b>2</b> Chatea con el agente</span>
+        <span class="pista"><b>3</b> Todo se guarda y sincroniza</span>
+      </div>
+    </div>
+
+    <div class="inicio-grid">
+      <article class="tarjeta-inicio">
+        <h2>Nuevo proyecto</h2>
+        <p class="suave">Se crea una carpeta y un repositorio público en GitHub.</p>
+        <form id="form-nuevo" autocomplete="off">
+          <label for="nuevo-nombre">Nombre del proyecto</label>
+          <input id="nuevo-nombre" name="nombre" maxlength="80" required
+                 placeholder="mi-app" spellcheck="false">
+          <button class="btn primario" type="submit">Crear proyecto</button>
+        </form>
+        <p class="mini" id="ruta-proyectos"></p>
+      </article>
+
+      <article class="tarjeta-inicio">
+        <h2>Carpetas recientes</h2>
+        <p class="suave">Vuelve a un espacio de trabajo que ya usaste.</p>
+        <div id="inicio-recientes" class="lista-recientes"></div>
+      </article>
+    </div>
+
+    <article class="tarjeta-inicio explorador">
+      <div class="explorador-cabecera">
+        <h2>Explorar el teléfono</h2>
+        <button class="btn pequeno" id="btn-usar-actual" type="button">Usar esta carpeta</button>
+      </div>
+      <div id="migas" class="migas"></div>
+      <div id="lista-carpetas" class="lista-carpetas"></div>
+      <div class="crear-carpeta">
+        <input id="carpeta-nombre" placeholder="Nueva carpeta aquí" maxlength="80" autocomplete="off">
+        <button class="btn" id="btn-crear-carpeta" type="button">Crear y usar</button>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- Aplicación -->
+<div id="app" class="app" hidden>
+  <nav class="rail">
+    <div class="rail-logo" title="AntiGem">
+      <span class="logo-punto"></span>
+    </div>
+    <button class="rail-btn activo" data-vista="chat" title="Chat">
+      <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H9l-4.3 3.6c-.6.5-1.7.1-1.7-.8V5.5Z"/></svg>
+      <span>Chat</span>
+    </button>
+    <button class="rail-btn" data-vista="archivos" title="Archivos">
+      <svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17V7.5Z"/></svg>
+      <span>Archivos</span>
+    </button>
+    <button class="rail-btn" data-vista="repo" title="Repositorio">
+      <svg viewBox="0 0 24 24"><path d="M6 3.5h9L19 8v12.5H6z"/><path d="M15 3.5V8h4"/><path d="M9 12h7M9 16h5"/></svg>
+      <span>Repo</span>
+    </button>
+    <button class="rail-btn" data-vista="pc" title="Carpeta del PC">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      <span>PC</span>
+    </button>
+    <div class="rail-espacio"></div>
+    <button class="rail-btn" id="btn-ayuda" title="Ayuda">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.8 2.1c-.8.5-1.3 1-1.3 1.9"/><path d="M12 16.5h.01"/></svg>
+      <span>Ayuda</span>
+    </button>
+    <a class="rail-btn" href="/__logout" title="Salir">
+      <svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4M6 12h9"/></svg>
+      <span>Salir</span>
+    </a>
+  </nav>
+
+  <aside class="lateral">
+    <div class="proyecto">
+      <div class="proyecto-nombre" id="proyecto-nombre">Proyecto</div>
+      <button class="proyecto-ruta" id="btn-cambiar-proyecto" title="Cambiar carpeta de trabajo">
+        <span id="proyecto-ruta">…</span>
+        <svg viewBox="0 0 24 24"><path d="M8 10l4 4 4-4"/></svg>
+      </button>
+      <div class="proyecto-estado" id="proyecto-estado"></div>
+    </div>
+
+    <button class="btn primario ancho" id="btn-nueva-sesion">
+      <span class="mas">+</span> Nueva sesión
+    </button>
+
+    <div class="lateral-titulo">
+      <span>Sesiones</span>
+      <button class="icono-btn" id="btn-refrescar-sesiones" title="Actualizar">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.6 4"/><path d="M20 4v7h-7"/></svg>
+      </button>
+    </div>
+    <div id="lista-sesiones" class="lista-sesiones"></div>
+
+    <div class="lateral-pie">
+      <div class="chip-sync" id="chip-repo">
+        <span class="punto"></span>
+        <span id="chip-repo-texto">Repositorio sin vincular</span>
+      </div>
+      <button class="btn suave ancho" id="btn-cambiar-proyecto-2">Cambiar de proyecto</button>
+    </div>
+  </aside>
+
+  <main class="principal">
+    <header class="barra-superior">
+      <div class="barra-titulo">
+        <h2 id="titulo-sesion">Chat</h2>
+        <span class="barra-sub" id="sub-sesion"></span>
+      </div>
+      <div class="barra-acciones">
+        <div class="modelo-caja" id="modelo-caja" title="Modelo del agente">
+          <select id="selector-modelo"></select>
+        </div>
+        <button class="btn peligro oculto" id="btn-detener">Detener</button>
+        <button class="icono-btn" id="btn-refrescar-chat" title="Actualizar">
+          <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.6 4"/><path d="M20 4v7h-7"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Vista chat -->
+    <section class="vista vista-chat" id="vista-chat">
+      <div class="chat" id="chat">
+        <div class="chat-vacio" id="chat-vacio">
+          <div class="chat-vacio-icono">
+            <span class="logo-punto"></span>
+          </div>
+          <h2>Empieza a construir</h2>
+          <p>Pide algo concreto: crear una página, arreglar un error, explicar el proyecto.
+          El agente trabaja en la carpeta elegida y guarda los cambios.</p>
+          <div class="sugerencias">
+            <button data-sugerencia="Explora el proyecto y dime qué tiene.">Explorar el proyecto</button>
+            <button data-sugerencia="Crea un archivo README.md con una descripción del proyecto.">Crear un README</button>
+            <button data-sugerencia="Revisa el código y propone tres mejoras.">Proponer mejoras</button>
+          </div>
+        </div>
+        <div id="mensajes" class="mensajes"></div>
+      </div>
+
+      <div class="permiso" id="permiso" hidden>
+        <div>
+          <b id="permiso-titulo">El agente pide permiso</b>
+          <p id="permiso-detalle"></p>
+        </div>
+        <div class="permiso-botones">
+          <button class="btn pequeno" id="permiso-una">Permitir una vez</button>
+          <button class="btn pequeno" id="permiso-siempre">Permitir siempre</button>
+          <button class="btn pequeno peligro" id="permiso-no">Denegar</button>
+        </div>
+      </div>
+
+      <form class="redactor" id="form-chat">
+        <div class="redactor-caja">
+          <textarea id="entrada" rows="1" placeholder="Escribe un mensaje para el agente…"
+                    autocomplete="off"></textarea>
+          <div class="redactor-pie">
+            <span class="mini" id="redactor-info">Enter envía · Shift+Enter salta de línea</span>
+            <button class="btn primario" id="btn-enviar" type="submit">
+              Enviar
+              <svg viewBox="0 0 24 24"><path d="M4 12l16-8-5 8 5 8-16-8Z"/></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Vista archivos -->
+    <section class="vista vista-archivos" id="vista-archivos" hidden>
+      <div class="archivos-barra">
+        <button class="btn pequeno" id="btn-nuevo-archivo">+ Archivo</button>
+        <button class="btn pequeno" id="btn-recargar-archivos">Actualizar</button>
+        <span class="mini" id="archivos-info"></span>
+        <div class="archivos-barra-espacio"></div>
+        <button class="btn pequeno primario oculto" id="btn-guardar-archivo">Guardar cambios</button>
+      </div>
+      <div class="archivos-cuerpo">
+        <div class="arbol" id="arbol"></div>
+        <div class="editor">
+          <div class="editor-cabecera">
+            <span id="editor-ruta">Ningún archivo abierto</span>
+            <div class="editor-acciones">
+              <a class="btn pequeno oculto" id="btn-descargar-archivo">Descargar</a>
+              <button class="btn pequeno peligro oculto" id="btn-borrar-archivo">Borrar</button>
+            </div>
+          </div>
+          <textarea id="editor" spellcheck="false" disabled
+                    placeholder="Elige un archivo del árbol para verlo o editarlo."></textarea>
+          <div class="editor-pie" id="editor-pie"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vista repositorio -->
+    <section class="vista vista-repo" id="vista-repo" hidden>
+      <div class="panel-scroll">
+        <div class="panel-cabecera">
+          <div>
+            <h2>Repositorio del proyecto</h2>
+            <p class="suave">Los cambios se guardan en GitHub automáticamente mientras el
+            conector está abierto.</p>
+          </div>
+          <button class="btn pequeno" id="btn-repo-refrescar">Actualizar</button>
+        </div>
+        <div id="repo-contenido"></div>
+      </div>
+    </section>
+
+    <!-- Vista PC -->
+    <section class="vista vista-pc" id="vista-pc" hidden>
+      <div class="panel-scroll">
+        <div class="panel-cabecera">
+          <div>
+            <h2>Carpeta del PC</h2>
+            <p class="suave">Vincula una carpeta real de Windows para leer y guardar los
+            archivos del proyecto también en tu PC.</p>
+          </div>
+          <span class="etiqueta" id="pc-etiqueta">Sin vincular</span>
+        </div>
+        <div id="pc-contenido"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<div id="modal" class="modal" hidden></div>
+
+<script src="/__ui/app.js"></script>
+</body>
+</html>
