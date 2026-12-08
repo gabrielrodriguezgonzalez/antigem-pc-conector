@@ -320,6 +320,12 @@ para no dejar al agente sin modelos.
 2. En PIA, activa el acceso a la red local: **Settings → Network → Allow LAN
    traffic** (o el interruptor equivalente de tu versión). Sin eso, la VPN del
    PC puede bloquear la entrada al puerto del proxy.
+   Deja también **Split Tunnel desactivado** (PIA → Settings → Split Tunnel).
+   Si lo usas, añade **Windows PowerShell** a la lista de la VPN
+   (`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`); si el proxy
+   queda fuera del túnel, saldrá por la IP de casa y los modelos seguirán
+   geobloqueados. Para saberlo con seguridad, abre **`Comprobar-PIA-Proxy.bat`**:
+   compara la IP del PC con la del proxy y te dice si falta algo.
 3. Copia la carpeta `pc-windows` (como en el paso 2) y abre
    **`Iniciar-Proxy-VPN.bat`**. Si SmartScreen avisa, **Más información →
    Ejecutar de todas formas**. La ventana muestra algo así:
@@ -551,6 +557,7 @@ PowerShell**.
 | `pc-windows/Desconectar-PC.bat` | Cierra el túnel local. |
 | `pc-windows/Iniciar-Proxy-VPN.bat` | Arranca el proxy de modelos por la VPN (Windows). |
 | `pc-windows/Detener-Proxy-VPN.bat` | Para ese proxy. |
+| `pc-windows/Comprobar-PIA-Proxy.bat` | Dice si el proxy sale por PIA o por la IP de casa. |
 | `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro; no instala nada. |
 | `pc-windows/telefono.txt` | IP(s) guardadas (se crea en el PC; acepta varias). |
 | `pc-windows/puerto.txt` | Puerto guardado (se crea en el PC). |
