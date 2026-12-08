@@ -1,14 +1,18 @@
 # AntiGem - Comprobar que el proxy sale por PIA
 #
-# Se ejecuta en el PC. Comprueba la IP del PC directamente y la IP con la que
-# sale el proxy. Si son distintas, el proxy esta usando la VPN. Si son iguales,
-# PIA no esta cubriendo al proxy (Split Tunnel o extension del navegador).
+# Compara la IP del PC con la IP con la que sale el proxy. Para que sea valido,
+# lo normal (Split Tunnel desactivado) es que las dos sean IGUALES y que la ruta
+# principal del PC pase por el adaptador de PIA.
 #
 # Uso: doble clic en Comprobar-PIA-Proxy.bat
+#      Si mantienes Split Tunnel, pasa la IP de PIA que veas en el navegador:
+#      Comprobar-PIA-Proxy.bat -IpiPia 212.227.226.242
+#
 #      powershell -ExecutionPolicy Bypass -File Comprobar-PIA-Proxy.ps1 -Puerto 8888
 
 param(
-  [int]$Puerto = 8888
+  [int]$Puerto = 8888,
+  [string]$IpiPia = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -35,30 +39,66 @@ if ($info -eq $null) {
   exit 1
 }
 
-# 2. IP directa del PC (sin proxy).
+# 2. IP directa del PC (sin pasar por el proxy).
 $directa = ""
 try {
   $r = Invoke-RestMethod -Uri "https://icanhazip.com" -TimeoutSec 12 -UseBasicParsing
   $directa = ([string]$r).Trim()
 } catch { }
 
-# 3. IP saliendo por el proxy (y por tanto por PIA, si esta bien).
+# 3. IP saliendo por el proxy.
 $via = ""
 try {
   $r = Invoke-RestMethod -Uri "https://icanhazip.com" -Proxy $proxy -TimeoutSec 20 -UseBasicParsing
   $via = ([string]$r).Trim()
 } catch { }
 
+# 4. Ruta principal del PC: sirve para saber si PIA esta cubriendo todo.
+$esPia = $false
+$rutaNombre = "no detectada"
+try {
+  $ruta = Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction Stop |
+    Sort-Object RouteMetric, InterfaceMetric | Select-Object -First 1
+  $ad = Get-NetAdapter -InterfaceIndex $ruta.InterfaceIndex -ErrorAction Stop
+  $rutaNombre = "$($ad.Name) - $($ad.InterfaceDescription)"
+  if ($rutaNombre -match "(?i)pia|private internet|wireguard|tap") { $esPia = $true }
+} catch { }
+
 Write-Host "  IP del PC sin proxy:    $(if ($directa) { $directa } else { 'no disponible' })"
 Write-Host "  IP del PC por proxy:    $(if ($via) { $via } else { 'no disponible' })"
 Write-Host "  IP que declara proxy:   $($info.salida)"
+Write-Host "  Ruta principal:         $rutaNombre  $(if ($esPia) { '(PIA)' } else { '(NO es PIA)' })"
 Write-Host ""
 
-if ($via -and $directa -and $via -ne $directa) {
+# 5. Veredicto.
+#    - Con Split Tunnel desactivado: directa y via deben ser IGUALES y la ruta PIA.
+#    - Con Split Tunnel: hay que decir cual es la IP de PIA (-IpiPia).
+$ok = $false
+$motivo = ""
+
+if ($IpiPia) {
+  if ($via -and $via -eq $IpiPia.Trim()) {
+    $ok = $true
+    $motivo = "el proxy sale por la IP de PIA indicada"
+  } else {
+    $motivo = "el proxy sale por '$via' y la IP de PIA indicada es '$IpiPia'"
+  }
+} elseif ($esPia) {
+  if ($via -and $directa -and $via -eq $directa) {
+    $ok = $true
+    $motivo = "el PC y el proxy salen por la misma IP de PIA"
+  } else {
+    $motivo = "el PC sale por '$directa' (PIA) pero el proxy sale por '$via'"
+  }
+} else {
+  $motivo = "la ruta principal del PC no pasa por PIA; no puedo confirmar que el proxy use la VPN"
+}
+
+if ($ok) {
   Write-Host "  RESULTADO: OK. El proxy sale por PIA." -ForegroundColor Green
+  Write-Host "  $motivo"
   Write-Host ""
 
-  # Direccion del PC en la red local, para el comando del telefono.
   $ips = @()
   try {
     $ips = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
@@ -86,16 +126,17 @@ if ($via -and $directa -and $via -ne $directa) {
   exit 0
 }
 
-Write-Host "  RESULTADO: el proxy NO esta saliendo por PIA." -ForegroundColor Red
+Write-Host "  RESULTADO: el proxy NO esta confirmado por PIA." -ForegroundColor Red
+Write-Host "  $motivo"
 Write-Host ""
-Write-Host "  Comprueba, por este orden:"
-Write-Host "  1. La app de PIA para Windows esta conectada (no solo la extension"
-Write-Host "     del navegador)."
-Write-Host "  2. PIA -> Settings -> Split Tunnel: desactivado."
-Write-Host "     Si lo quieres mantener, anade Windows PowerShell a la lista:"
-Write-Host "     C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
-Write-Host "  3. PIA -> Settings -> Network -> Allow LAN traffic: activado."
+Write-Host "  Lo mas seguro es dejar PIA en tunel completo:"
+Write-Host "  PIA -> Settings -> Split Tunnel: desactivado."
 Write-Host ""
-Write-Host "  Despues cierra y vuelve a abrir Iniciar-Proxy-VPN.bat."
+Write-Host "  Si acabas de cambiar Split Tunnel, CIERRA y vuelve a abrir"
+Write-Host "  Iniciar-Proxy-VPN.bat (el proxy debe arrancar despues del cambio)."
+Write-Host ""
+Write-Host "  Si quieres mantener Split Tunnel, anade Windows PowerShell a la lista"
+Write-Host "  y comprueba con la IP de PIA que veas en el navegador:"
+Write-Host "    Comprobar-PIA-Proxy.bat -IpiPia 212.227.226.242"
 Write-Host $linea
 exit 2

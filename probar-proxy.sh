@@ -88,6 +88,16 @@ if [ "$ACTIVO" != "1" ]; then
   exit 3
 fi
 
+# Si la IP de salida es la misma que la del telefono, o el relay fue directo
+# o el PC no esta usando la VPN. En ambos casos el modo no sirve.
+if [ -n "$DIRECTA" ] && [ "$VIA" = "$DIRECTA" ]; then
+  echo "  RESULTADO: la salida es la IP del telefono, no la de la VPN del PC."
+  echo "  O el relay fue directo, o el PC no esta usando PIA."
+  echo "  Revisa el proxy del PC con Comprobar-PIA-Proxy.bat."
+  echo "$LINEA"
+  exit 4
+fi
+
 if [ -n "$PCIP" ] && [ "$PCIP" != "?" ] && [ "$VIA" = "$PCIP" ]; then
   echo "  RESULTADO: OK. Los modelos salen por el PC y su VPN."
   echo "  IP de salida: $VIA"
@@ -95,14 +105,6 @@ if [ -n "$PCIP" ] && [ "$PCIP" != "?" ] && [ "$VIA" = "$PCIP" ]; then
   echo "  Prueba final: bash probar-modelo.sh  (debe responder OK)"
   echo "$LINEA"
   exit 0
-fi
-
-if [ -n "$DIRECTA" ] && [ "$VIA" = "$DIRECTA" ]; then
-  echo "  RESULTADO: el relay esta saliendo DIRECTO (sin el PC)."
-  echo "  El proxy del PC no responde: revisa su ventana, el firewall"
-  echo "  y que PIA este conectada."
-  echo "$LINEA"
-  exit 4
 fi
 
 echo "  RESULTADO: el relay responde, pero no coincide con el PC."
