@@ -41,24 +41,27 @@ fi
 
 cd "$DIR" || exit 1
 
-nohup "$NODE" "$DIR/server.mjs" >>"$LOGFILE" 2>&1 &
-PID=$!
-echo "$PID" >"$PIDFILE"
+# El vigilante arranca el servidor y lo reinicia si se cae (por ejemplo, al
+# cambiar de Wi-Fi a punto de acceso). Queda despegado del terminal.
+rm -f "$PIDFILE"
+setsid nohup bash "$DIR/vigilar.sh" >>"$LOGFILE" 2>&1 </dev/null &
 
-# Esperar a que responda (maximo 5 segundos).
+# Esperar a que responda (maximo 10 segundos). El PID lo escribe el vigilante.
 LISTO=0
-i=0
-while [ "$i" -lt 25 ]; do
-  if ! kill -0 "$PID" 2>/dev/null; then
-    break
-  fi
-  if command -v curl >/dev/null 2>&1 && curl -s -m 1 "http://127.0.0.1:$PUERTO/__health" >/dev/null 2>&1; then
-    LISTO=1
-    break
-  fi
-  i=$((i + 1))
-  sleep 0.2
-done
+if command -v curl >/dev/null 2>&1; then
+  PUERTO="$PUERTO" bash -c '
+    for i in $(seq 1 50); do
+      if [ -s "$1" ] && curl -s -m 1 "http://127.0.0.1:$2/__health" >/dev/null 2>&1; then
+        exit 0
+      fi
+      sleep 0.2
+    done
+    exit 1
+  ' _ "$PIDFILE" "$PUERTO" && LISTO=1
+else
+  sleep 3
+  [ -s "$PIDFILE" ] && LISTO=1
+fi
 
 if [ "$LISTO" -eq 1 ]; then
   bash "$DIR/estado.sh"

@@ -5,8 +5,9 @@
 # Revisa:
 #   1. El conector en el propio telefono.
 #   2. Todas las direcciones (Wi-Fi, punto de acceso y VPN).
-#   3. La salida a Internet y a GitHub (que es lo que usa la sincronizacion).
-#   4. Los repositorios configurados.
+#   3. Que las respuestas a la red local no se vayan por la VPN.
+#   4. La salida a Internet y a GitHub (que es lo que usa la sincronizacion).
+#   5. Los repositorios configurados.
 # Al final dice que hacer si algo falla.
 
 set -u
@@ -65,7 +66,8 @@ echo "  Direcciones de este telefono:"
     : /^(tun|tap|wg|ppp|utun|vpn)/i.test(n) ? "vpn" : "otra";
   const todas = [];
   for (const [nombre, ifaces] of Object.entries(os.networkInterfaces())) {
-    if (/^(dummy|p2p|ip6tnl|lo)/i.test(nombre)) continue;
+    // Los datos moviles (rmnet) no son alcanzables desde otros equipos.
+    if (/^(dummy|p2p|ip6tnl|lo|rmnet|ccmni|pdp|clat|v4-)/i.test(nombre)) continue;
     for (const i of ifaces || []) {
       if (i.family === "IPv4" && !i.internal) todas.push({ nombre, ip: i.address, tipo: tipo(nombre) });
     }
@@ -94,6 +96,35 @@ echo "  Direcciones de este telefono:"
     echo "    [FALLA] http://$ip:$PUERTO  ($etiqueta, $nombre)  -> HTTP $codigo"
   fi
 done
+
+# ---------------------------------------------------------------------------
+# 2b. Respuestas hacia la red local (el fallo tipico con VPN)
+# ---------------------------------------------------------------------------
+if command -v ip >/dev/null 2>&1; then
+  INTERFAZ="$(ip -4 -o addr show 2>/dev/null | awk '$2 ~ /^(wlan|ap|eth|rndis|usb)/ {print $2; exit}')"
+  if [ -n "$INTERFAZ" ]; then
+    VECINO="$(ip neigh show dev "$INTERFAZ" 2>/dev/null | awk '$NF == "REACHABLE" || $NF == "STALE" {print $1; exit}')"
+    if [ -z "$VECINO" ]; then
+      VECINO="$(ip -4 -o addr show dev "$INTERFAZ" 2>/dev/null |
+        awk '{split($4, a, "/"); split(a[1], b, "."); print b[1] "." b[2] "." b[3] ".1"; exit}')"
+    fi
+    if [ -n "$VECINO" ]; then
+      RUTA="$(ip route get "$VECINO" 2>/dev/null | head -n 1)"
+      case "$RUTA" in
+        *"dev tun"* | *"dev wg"* | *"dev ppp"*)
+          echo ""
+          echo "  [AVISO] La VPN desvia las respuestas hacia $VECINO ($INTERFAZ)."
+          echo "          Otros dispositivos no podran cargar el conector."
+          echo "          Excluye AntiGem de la VPN o desactiva la VPN."
+          ;;
+        *)
+          echo ""
+          echo "  [OK]    Las respuestas a la red local salen por $INTERFAZ."
+          ;;
+      esac
+    fi
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # 3. Salida a Internet y a GitHub

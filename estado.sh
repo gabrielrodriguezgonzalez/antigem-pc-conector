@@ -56,15 +56,15 @@ if [ -z "$PID" ]; then
   for d in /proc/[0-9]*; do
     p="${d#/proc/}"
     [ "$p" = "$$" ] && continue
-    c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null || true)
-    case "$c" in
-      *server.mjs*)
-        if [ "$(readlink "$d/cwd" 2>/dev/null || true)" = "$DIR" ]; then
-          PID="$p"
-          break
-        fi
-        ;;
-    esac
+    args=()
+    while IFS= read -r -d '' a; do args+=("$a"); done <"$d/cmdline" 2>/dev/null || continue
+    [ "${#args[@]}" -ge 2 ] || continue
+    case "$(basename "${args[0]}")" in node | nodejs) ;; *) continue ;; esac
+    case "${args[1]}" in server.mjs | "$DIR/server.mjs") ;; *) continue ;; esac
+    if [ "$(readlink "$d/cwd" 2>/dev/null || true)" = "$DIR" ]; then
+      PID="$p"
+      break
+    fi
   done
 fi
 
@@ -109,7 +109,8 @@ echo ""
     : /^(tun|tap|wg|ppp|utun|vpn)/i.test(n) ? "vpn" : "otra";
   const todas = [];
   for (const [nombre, ifaces] of Object.entries(os.networkInterfaces())) {
-    if (/^(dummy|p2p|ip6tnl|lo)/i.test(nombre)) continue;
+    // Los datos moviles (rmnet) no son alcanzables desde otros equipos.
+    if (/^(dummy|p2p|ip6tnl|lo|rmnet|ccmni|pdp|clat|v4-)/i.test(nombre)) continue;
     for (const i of ifaces || []) {
       if (i.family === "IPv4" && !i.internal) todas.push({ nombre, ip: i.address, tipo: tipo(nombre) });
     }
@@ -134,5 +135,30 @@ echo ""
     }
   }
 ' "$PUERTO"
+
+# Aviso: con algunas VPN, las respuestas a la red local salen por el tunel y
+# los demas dispositivos no llegan a cargar la pagina.
+if command -v ip >/dev/null 2>&1; then
+  INTERFAZ="$(ip -4 -o addr show 2>/dev/null | awk '$2 ~ /^(wlan|ap|eth|rndis|usb)/ {print $2; exit}')"
+  if [ -n "$INTERFAZ" ]; then
+    VECINO="$(ip neigh show dev "$INTERFAZ" 2>/dev/null | awk '$NF == "REACHABLE" || $NF == "STALE" {print $1; exit}')"
+    if [ -z "$VECINO" ]; then
+      VECINO="$(ip -4 -o addr show dev "$INTERFAZ" 2>/dev/null |
+        awk '{split($4, a, "/"); split(a[1], b, "."); print b[1] "." b[2] "." b[3] ".1"; exit}')"
+    fi
+    if [ -n "$VECINO" ]; then
+      RUTA="$(ip route get "$VECINO" 2>/dev/null | head -n 1)"
+      case "$RUTA" in
+        *"dev tun"* | *"dev wg"* | *"dev ppp"*)
+          echo "  AVISO: la VPN desvia el trafico hacia $VECINO ($INTERFAZ)."
+          echo "         Asi, otros dispositivos no podran entrar al conector."
+          echo "         Excluye AntiGem de la VPN o desactiva la VPN."
+          echo "         Detalle en README, seccion 6 (Con VPN)."
+          echo ""
+          ;;
+      esac
+    fi
+  fi
+fi
 echo "=============================================="
 echo ""

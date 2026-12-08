@@ -25,6 +25,16 @@ import { fileURLToPath } from "node:url";
 
 const ejecutar = promisify(execFile);
 
+// El vigilante (vigilar.sh) reinicia el conector si termina. Estos avisos
+// dejan el motivo en pc-conector.log antes de salir.
+process.on("uncaughtException", (err) => {
+  console.error(`[${new Date().toISOString()}] Error no controlado:`, err);
+  process.exit(1);
+});
+process.on("unhandledRejection", (err) => {
+  console.error(`[${new Date().toISOString()}] Promesa rechazada:`, err);
+});
+
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(DIR, "ui");
 const CONFIG_PATH = process.env.AG_CONFIG || path.join(DIR, "config.json");
@@ -2165,7 +2175,8 @@ function ipsLocales() {
   const ifaces = os.networkInterfaces();
   for (const [nombre, lista] of Object.entries(ifaces)) {
     // dummy, p2p y similares no llevan a ninguna parte desde el PC.
-    if (/^(dummy|p2p|ip6tnl|lo)/i.test(nombre)) continue;
+    // Los datos moviles (rmnet) no son alcanzables desde otros equipos.
+    if (/^(dummy|p2p|ip6tnl|lo|rmnet|ccmni|pdp|clat|v4-)/i.test(nombre)) continue;
     for (const iface of lista || []) {
       if (iface.family === "IPv4" && !iface.internal) {
         todas.push({ nombre, ip: iface.address, tipo: tipoInterfaz(nombre) });

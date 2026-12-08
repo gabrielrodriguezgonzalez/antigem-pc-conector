@@ -229,6 +229,37 @@ el PC**, sin abrir puertos ni crear túneles hacia Internet.
 - Un modelo gratuito puede dejar de estar disponible si la VPN cambia de país:
   elige **Big Pickle** en el selector (ver más abajo).
 
+#### Si otro dispositivo no carga la página (VPN en el teléfono)
+
+Algunas VPN de túnel completo (por ejemplo **AdGuard VPN**) meten también las
+respuestas dirigidas a la red local dentro del túnel. El puerto escucha y la
+Wi-Fi funciona, pero el otro dispositivo nunca recibe la respuesta. Se nota
+porque `bash estado.sh` muestra:
+
+```
+AVISO: la VPN desvia el trafico hacia 10.222.65.223 (wlan1).
+```
+
+Soluciones, de la más recomendable a la más simple:
+
+1. **Excluir AntiGem de la VPN** (mantiene la VPN activa para lo demás):
+   - AdGuard VPN → **Exclusiones** (segundo icono abajo) → **Aplicaciones** →
+     **Añadir aplicación** → elige **AntiGem**.
+   - Si no aparece en la lista: AdGuard VPN → engranaje → **General** →
+     **Avanzado** → **Configuración de bajo nivel** → **Aplicaciones
+     excluidas** → añade `ai.antigem`.
+2. **Permitir la red local en la VPN** si tu app tiene esa opción
+   (en AdGuard: **Configuración de bajo nivel** → **Enrutar LAN IPv4 a la
+   fuerza**).
+3. **Desactivar la VPN** mientras usas el conector desde otros dispositivos.
+   Si tienes activado **Bloquear conexiones sin VPN** (kill switch), también
+   impide el acceso a la red local: desactívalo en Ajustes de Android → Red →
+   VPN → AdGuard VPN.
+
+La dirección que se usa en ese caso es siempre la de la **Wi-Fi o el punto de
+acceso** (por ejemplo `http://10.222.65.185:4096`), nunca la `198.18.0.1` de
+la VPN: esa solo la alcanzan equipos dentro de la misma VPN.
+
 ### VPN en el PC (cliente)
 
 - Si la VPN del PC es de **túnel completo**, puede enviar también el tráfico a
@@ -288,6 +319,9 @@ revisar si algo falla.
 - Si hay **VPN**, mira la sección [Con VPN](#6-con-vpn): el teléfono y el PC
   deben poder verse (misma Wi-Fi o misma VPN), y la VPN del PC no debe
   bloquear la red local.
+- Si hay **VPN en el teléfono**, comprueba que no esté desviando las respuestas
+  a la red local: `bash estado.sh` lo avisa, y la sección
+  [Con VPN](#6-con-vpn) explica cómo excluir AntiGem de la VPN.
 - El firewall del PC normalmente no molesta (el PC solo hace conexiones
   salientes). Si hace falta, permite Chrome/Edge y PowerShell en redes
   privadas.
@@ -362,9 +396,10 @@ PowerShell**.
 | --- | --- |
 | `server.mjs` | Conector en el teléfono: interfaz, archivos, repos y túnel de API. |
 | `ui/` | Interfaz de escritorio (HTML, CSS y JavaScript). |
-| `iniciar.sh` | Arranca el conector en segundo plano. |
+| `iniciar.sh` | Arranca el conector en segundo plano (con reinicio automático). |
+| `vigilar.sh` | Mantiene vivo el conector; lo reinicia si se cae. |
 | `estado.sh` | Muestra IP, puerto, clave, salud, carpetas y repositorios. |
-| `probar-vpn.sh` | Comprueba el conector con o sin VPN (direcciones, GitHub, repos). |
+| `probar-vpn.sh` | Comprueba el conector con o sin VPN (direcciones, red local, GitHub, repos). |
 | `detener.sh` | Apaga el conector. |
 | `config.json` | Se crea solo: puerto, clave, carpetas, repos, `proyectosRaiz` y `modelo`. **No compartir.** |
 | `pc-windows/Conectar-PC.bat` | Lanzador para Windows. |

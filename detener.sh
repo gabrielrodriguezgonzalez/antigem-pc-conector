@@ -19,9 +19,10 @@ if [ -z "$PID" ] || ! kill -0 "$PID" 2>/dev/null; then
   exit 0
 fi
 
+# El vigilante cierra el servidor al recibir la senal.
 kill "$PID" 2>/dev/null || true
 i=0
-while [ "$i" -lt 20 ]; do
+while [ "$i" -lt 30 ]; do
   if ! kill -0 "$PID" 2>/dev/null; then
     break
   fi
@@ -32,6 +33,20 @@ done
 if kill -0 "$PID" 2>/dev/null; then
   kill -9 "$PID" 2>/dev/null || true
 fi
+
+# Por si quedo un servidor suelto de una version anterior.
+for d in /proc/[0-9]*; do
+  p="${d#/proc/}"
+  [ "$p" = "$$" ] && continue
+  args=()
+  while IFS= read -r -d '' a; do args+=("$a"); done <"$d/cmdline" 2>/dev/null || continue
+  [ "${#args[@]}" -ge 2 ] || continue
+  case "$(basename "${args[0]}")" in node | nodejs) ;; *) continue ;; esac
+  case "${args[1]}" in server.mjs | "$DIR/server.mjs") ;; *) continue ;; esac
+  if [ "$(readlink "$d/cwd" 2>/dev/null || true)" = "$DIR" ]; then
+    kill "$p" 2>/dev/null || true
+  fi
+done
 
 rm -f "$PIDFILE"
 echo "Conector detenido."
