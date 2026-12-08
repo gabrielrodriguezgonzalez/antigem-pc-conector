@@ -243,18 +243,24 @@ AVISO: la VPN desvia el trafico hacia 10.222.65.223 (wlan1).
 
 Soluciones, de la más recomendable a la más simple:
 
-1. **Excluir AntiGem de la VPN** (mantiene la VPN activa para lo demás):
-   - AdGuard VPN → **Exclusiones** (segundo icono abajo) → **Aplicaciones** →
-     **Añadir aplicación** → elige **AntiGem**.
-   - Si no aparece en la lista: AdGuard VPN → engranaje → **General** →
-     **Avanzado** → **Configuración de bajo nivel** → **Aplicaciones
-     excluidas** → añade `ai.antigem`.
-2. **Permitir la red local en la VPN** si tu app tiene esa opción:
-   - AdGuard: **Configuración de bajo nivel** → **Rangos IPv4 excluidos de la
-     VPN** → añade la red de tu Wi-Fi, por ejemplo `192.168.1.0/24` (o
-     `192.168.0.0/16` para cualquier red doméstica).
-   - También puede servir activar **Enrutar LAN IPv4 a la fuerza**.
-3. **Desactivar la VPN** mientras usas el conector desde otros dispositivos.
+1. **Quitar la puerta de enlace de las rutas VPN** (lo más rápido y mantiene
+   la VPN activa para todo lo demás):
+   - AdGuard VPN → engranaje → **General** → **Avanzado** → **Opciones de bajo
+     nivel** → desactiva **Incluir puerta de enlace Wi-Fi en rutas VPN**.
+   - Esa opción es la que mete también el tráfico de tu Wi-Fi (el router y los
+     equipos vecinos) dentro del túnel. Desactivada, la VPN sigue saliendo a
+     Internet pero la red local va directa.
+2. **Excluir la red local de la VPN** si tu app lo permite:
+   - AdGuard VPN → **Avanzado → Opciones de bajo nivel** → **Rangos de IPv4
+     excluidos de la VPN** → añade `192.168.1.0/24` (o `192.168.0.0/16` para
+     cualquier red doméstica).
+   - Añade también **Rangos de IPv6 excluidos de la VPN** si usas IPv6.
+3. **Excluir solo AntiGem** (AdGuard VPN → **Exclusiones** → **Aplicaciones** →
+   **Añadir aplicación** → **AntiGem**). Ojo: AdGuard muestra *“Exclusiones no
+   están disponibles en el modo Integrado”*. Si te sale ese mensaje, cambia en
+   **Ajustes → Modo de funcionamiento** al **modo VPN**, que es el que permite
+   exclusiones por aplicación.
+4. **Desactivar la VPN** mientras usas el conector desde otros dispositivos.
    Si tienes activado **Bloquear conexiones sin VPN** (kill switch), también
    impide el acceso a la red local: desactívalo en Ajustes de Android → Red →
    VPN → AdGuard VPN.
@@ -266,6 +272,33 @@ local y ningún otro equipo podrá entrar hasta excluir AntiGem o apagar la VPN.
 La dirección que se usa en ese caso es siempre la de la **Wi-Fi o el punto de
 acceso** (por ejemplo `http://10.222.65.185:4096`), nunca la `198.18.0.1` de
 la VPN: esa solo la alcanzan equipos dentro de la misma VPN.
+
+### VPN en el otro dispositivo y los modelos
+
+La página se abre desde el otro dispositivo, pero **las peticiones a los
+modelos las hace el teléfono**. El navegador solo envía el texto al conector;
+quien llama al proveedor del modelo es OpenCode, dentro del teléfono. Por eso:
+
+- La VPN del **otro dispositivo** no cambia nada de los modelos: el proveedor
+  ve la IP del teléfono, no la del PC.
+- Sin VPN en el teléfono, un modelo restringido por país responde
+  `403 This model is not available in your country` aunque el otro equipo esté
+  conectado y con su VPN encendida.
+
+Para tener **las dos cosas a la vez** hay dos caminos:
+
+1. **VPN encendida en el teléfono** y la red local fuera de ella. Es el camino
+   recomendado y no necesita nada más: los modelos salen por la VPN del
+   teléfono y el otro dispositivo entra por la Wi-Fi. Aplica el punto 1 o 2 de
+   arriba (`Incluir puerta de enlace Wi-Fi en rutas VPN` desactivado, o
+   `Rangos de IPv4 excluidos de la VPN` con `192.168.1.0/24`). Comprueba con
+   `bash probar-lan.sh` (debe decir LISTO) y `bash probar-modelo.sh` (debe
+   responder OK).
+2. **Teléfono sin VPN** y enviar el tráfico de los modelos a través de la VPN
+   del otro dispositivo. Eso exige un **proxy** en el otro equipo y que
+   OpenCode lo use; no funciona solo con abrir la página. Es más frágil y
+   depende del sistema del otro equipo. Si lo necesitas, hay que montarlo
+   aparte.
 
 ### VPN en el PC (cliente)
 
@@ -353,11 +386,15 @@ mayúsculas/minúsculas: se guarda en mayúsculas.
 
 ### El agente responde “This model is not available in your country”
 
-El modelo elegido no funciona desde tu país. Abre el selector de modelo de la
-barra superior y elige **Big Pickle** (o otro que te funcione); ese modelo se
-recuerda para las próximas sesiones del proyecto. Si quieres cambiar el modelo
-con el que empiezan todas las sesiones nuevas, edita `"modelo"` en
-`config.json` (formato `proveedor/modelo`) y reinicia el conector.
+El modelo elegido no funciona desde el país de la **IP del teléfono** (no
+importa la VPN del dispositivo que abre la página). Para comprobarlo:
+`bash probar-modelo.sh`. Arreglo: enciende la VPN del teléfono y deja la red
+local fuera de ella, como explica la sección [Con VPN](#6-con-vpn). También
+puedes abrir el selector de modelo de la barra superior y elegir **Big Pickle**
+(o otro que te funcione); ese modelo se recuerda para las próximas sesiones del
+proyecto. Si quieres cambiar el modelo con el que empiezan todas las sesiones
+nuevas, edita `"modelo"` en `config.json` (formato `proveedor/modelo`) y
+reinicia el conector.
 
 ### El repositorio no se crea
 
@@ -407,6 +444,8 @@ PowerShell**.
 | `vigilar.sh` | Mantiene vivo el conector; lo reinicia si se cae. |
 | `estado.sh` | Muestra IP, puerto, clave, salud, carpetas y repositorios. |
 | `probar-vpn.sh` | Comprueba el conector con o sin VPN (direcciones, red local, GitHub, repos). |
+| `probar-lan.sh` | Prueba la red local: ruta, ping al router y al otro equipo, y salud del conector. |
+| `probar-modelo.sh` | Pide una respuesta mínima al modelo y avisa si el país lo bloquea. |
 | `detener.sh` | Apaga el conector. |
 | `config.json` | Se crea solo: puerto, clave, carpetas, repos, `proyectosRaiz` y `modelo`. **No compartir.** |
 | `pc-windows/Conectar-PC.bat` | Lanzador para Windows. |
