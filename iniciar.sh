@@ -18,6 +18,16 @@ if [ ! -x "$NODE" ]; then
   exit 1
 fi
 
+# Puerto configurado (se usa para comprobar si ya esta corriendo).
+PUERTO="$("$NODE" -e 'try{console.log(require("fs").readFileSync(process.argv[1],"utf8").match(/"puerto"\s*:\s*(\d+)/)[1])}catch(e){console.log(4096)}' "$DIR/config.json" 2>/dev/null || echo 4096)"
+
+# Si ya responde, no arrancar otro (aunque falte el archivo de PID).
+if command -v curl >/dev/null 2>&1 && curl -s -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null | grep -q '"conector":true'; then
+  echo "El conector ya esta corriendo."
+  bash "$DIR/estado.sh"
+  exit 0
+fi
+
 # Si ya esta corriendo, no arrancar otro.
 if [ -f "$PIDFILE" ]; then
   PID="$(cat "$PIDFILE" 2>/dev/null || true)"
@@ -36,7 +46,6 @@ PID=$!
 echo "$PID" >"$PIDFILE"
 
 # Esperar a que responda (maximo 5 segundos).
-PUERTO="$("$NODE" -e 'try{console.log(require("fs").readFileSync(process.argv[1],"utf8").match(/"puerto"\s*:\s*(\d+)/)[1])}catch(e){console.log(4096)}' "$DIR/config.json" 2>/dev/null || echo 4096)"
 LISTO=0
 i=0
 while [ "$i" -lt 25 ]; do

@@ -26,30 +26,51 @@ PUERTO="$(leer_campo puerto)"
 [ -n "$PUERTO" ] || PUERTO=4096
 CLAVE="$(leer_campo clave)"
 
-if [ ! -f "$PIDFILE" ]; then
-  echo "Estado: DETENIDO"
-  echo "Inicia con: bash \"$DIR/iniciar.sh\""
-  exit 0
-fi
-
-PID="$(cat "$PIDFILE" 2>/dev/null || true)"
-if [ -z "$PID" ] || ! kill -0 "$PID" 2>/dev/null; then
-  echo "Estado: DETENIDO (proceso anterior ya no existe)"
-  rm -f "$PIDFILE"
-  echo "Inicia con: bash \"$DIR/iniciar.sh\""
-  exit 0
-fi
-
-SALUD="sin respuesta"
+SALUD=""
 if command -v curl >/dev/null 2>&1; then
-  SALUD="$(curl -s -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null || echo "sin respuesta")"
+  SALUD="$(curl -s -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null || echo "")"
+fi
+
+PID=""
+if [ -f "$PIDFILE" ]; then
+  PID="$(cat "$PIDFILE" 2>/dev/null || true)"
+  if [ -z "$PID" ] || ! kill -0 "$PID" 2>/dev/null; then
+    rm -f "$PIDFILE"
+    PID=""
+  fi
+fi
+
+case "$SALUD" in
+  *'"conector":true'*) ;;
+  *)
+    echo "Estado: DETENIDO"
+    echo "Inicia con: bash \"$DIR/iniciar.sh\""
+    exit 0
+    ;;
+esac
+
+if [ -z "$PID" ]; then
+  # Corre sin archivo PID (por ejemplo, iniciado a mano en el terminal).
+  for d in /proc/[0-9]*; do
+    p="${d#/proc/}"
+    [ "$p" = "$$" ] && continue
+    c=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null || true)
+    case "$c" in
+      *server.mjs*)
+        if [ "$(readlink "$d/cwd" 2>/dev/null || true)" = "$DIR" ]; then
+          PID="$p"
+          break
+        fi
+        ;;
+    esac
+  done
 fi
 
 echo ""
 echo "=============================================="
 echo "  AntiGem PC Connector - ESTADO"
 echo "=============================================="
-echo "  Proceso:  activo (PID $PID)"
+echo "  Proceso:  activo${PID:+ (PID $PID)}"
 echo "  Puerto:   $PUERTO"
 echo "  Clave:    $CLAVE"
 echo "  Salud:    $SALUD"
