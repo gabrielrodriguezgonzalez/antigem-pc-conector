@@ -57,7 +57,7 @@ if [ -z "$PID" ]; then
     p="${d#/proc/}"
     [ "$p" = "$$" ] && continue
     args=()
-    while IFS= read -r -d '' a; do args+=("$a"); done <"$d/cmdline" 2>/dev/null || continue
+    while IFS= read -r -d '' a; do args+=("$a"); done 2>/dev/null <"$d/cmdline" || continue
     [ "${#args[@]}" -ge 2 ] || continue
     case "$(basename "${args[0]}")" in node | nodejs) ;; *) continue ;; esac
     case "${args[1]}" in server.mjs | "$DIR/server.mjs") ;; *) continue ;; esac

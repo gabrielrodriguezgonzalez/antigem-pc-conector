@@ -317,6 +317,15 @@ function conectarComponentes() {
         .catch(() => {});
     }
     if (S.vista === "archivos") cargarArbol(false);
+    if (!S.tickRed || Date.now() - S.tickRed > 15000) {
+      S.tickRed = Date.now();
+      api("/__api/red")
+        .then((datos) => {
+          if (S.estado) S.estado.redLocal = datos.redLocal;
+          actualizarAvisoRed();
+        })
+        .catch(() => {});
+    }
     if (S.pcHandle && !S.pcSync && Date.now() - (S.pcUltimoIntento || 0) > 12000) {
       S.pcUltimoIntento = Date.now();
       sincronizarPC().catch(() => {});
@@ -324,11 +333,34 @@ function conectarComponentes() {
   }, 7000);
 }
 
+function actualizarAvisoRed() {
+  const cajas = [$("#aviso-red"), $("#aviso-red-inicio")].filter(Boolean);
+  if (!cajas.length) return;
+  const red = S.estado && S.estado.redLocal;
+  if (!red || red.ok !== false) {
+    for (const caja of cajas) caja.hidden = true;
+    return;
+  }
+  const puerto = (S.estado && S.estado.puerto) || 4096;
+  const url = `http://${red.ip || "IP-del-telefono"}:${puerto}`;
+  const html =
+    `<b>La VPN del teléfono está bloqueando la red local.</b> ` +
+    `Las respuestas hacia ${esc(red.destino || "los equipos de la Wi-Fi")} salen por el túnel, ` +
+    `así que otros dispositivos no pueden abrir <span class="mono">${esc(url)}</span>. ` +
+    `En AdGuard VPN: <b>Exclusiones → Aplicaciones → Añadir aplicación → AntiGem</b>. ` +
+    `Si sigue igual, desactiva <b>Bloquear conexiones sin VPN</b> en Ajustes de Android → Red → VPN.`;
+  for (const caja of cajas) {
+    caja.hidden = false;
+    caja.innerHTML = html;
+  }
+}
+
 async function cargarEstado(mostrarTodo = false) {
   const estado = await api("/__api/estado");
   S.estado = estado;
   S.carpeta = estado.carpeta || "";
   $("#cargando").hidden = true;
+  actualizarAvisoRed();
 
   if (!estado.carpeta) {
     $("#app").hidden = true;

@@ -29,6 +29,9 @@
     <div class="inicio-estado" id="inicio-estado">Conexión local</div>
   </header>
 
+  <div id="aviso-red-inicio" class="aviso-caja malo" hidden
+       style="margin: 16px 20px 0"></div>
+
   <div class="inicio-cuerpo">
     <div class="inicio-texto">
       <h1>¿Dónde quieres trabajar hoy?</h1>
@@ -157,6 +160,8 @@
       </div>
     </header>
 
+    <div id="aviso-red" class="aviso-caja malo" hidden style="margin: 12px 20px 0"></div>
+
     <!-- Vista chat -->
     <section class="vista vista-chat" id="vista-chat">
       <div class="chat" id="chat">
@@ -255,10 +260,10 @@
           </div>
           <span class="etiqueta" id="pc-etiqueta">Sin vincular</span>
         </div>
-        <div class="aviso-caja info">Con VPN en el PC, permite el acceso a la red local
-        (split tunneling) o apágala. Con VPN en el teléfono, usa la dirección VPN que
-        muestra <b>bash estado.sh</b>. <b>Conectar-PC.bat -Ip 10.0.0.5</b> acepta una IP
-        concreta.</div>
+        <div class="aviso-caja info">Con VPN en el PC, permite el acceso a la
+        red local (split tunneling) o apágala. Con VPN en el teléfono, excluye
+        <b>AntiGem</b> de la VPN o desactívala: si no, los demás equipos no podrán
+        entrar. <b>Conectar-PC.bat -Ip 10.0.0.5</b> acepta una IP concreta.</div>
         <div id="pc-contenido"></div>
       </div>
     </section>

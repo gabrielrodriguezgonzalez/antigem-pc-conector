@@ -233,8 +233,9 @@ el PC**, sin abrir puertos ni crear túneles hacia Internet.
 
 Algunas VPN de túnel completo (por ejemplo **AdGuard VPN**) meten también las
 respuestas dirigidas a la red local dentro del túnel. El puerto escucha y la
-Wi-Fi funciona, pero el otro dispositivo nunca recibe la respuesta. Se nota
-porque `bash estado.sh` muestra:
+Wi-Fi funciona, pero el otro dispositivo nunca recibe la respuesta. La propia
+interfaz del conector muestra entonces un **aviso rojo** con la dirección y el
+arreglo, y `bash estado.sh` lo resume así:
 
 ```
 AVISO: la VPN desvia el trafico hacia 10.222.65.223 (wlan1).
@@ -248,9 +249,11 @@ Soluciones, de la más recomendable a la más simple:
    - Si no aparece en la lista: AdGuard VPN → engranaje → **General** →
      **Avanzado** → **Configuración de bajo nivel** → **Aplicaciones
      excluidas** → añade `ai.antigem`.
-2. **Permitir la red local en la VPN** si tu app tiene esa opción
-   (en AdGuard: **Configuración de bajo nivel** → **Enrutar LAN IPv4 a la
-   fuerza**).
+2. **Permitir la red local en la VPN** si tu app tiene esa opción:
+   - AdGuard: **Configuración de bajo nivel** → **Rangos IPv4 excluidos de la
+     VPN** → añade la red de tu Wi-Fi, por ejemplo `192.168.1.0/24` (o
+     `192.168.0.0/16` para cualquier red doméstica).
+   - También puede servir activar **Enrutar LAN IPv4 a la fuerza**.
 3. **Desactivar la VPN** mientras usas el conector desde otros dispositivos.
    Si tienes activado **Bloquear conexiones sin VPN** (kill switch), también
    impide el acceso a la red local: desactívalo en Ajustes de Android → Red →

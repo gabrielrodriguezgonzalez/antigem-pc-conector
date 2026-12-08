@@ -1571,6 +1571,65 @@ async function estadoRepoRapido(carpeta) {
   };
 }
 
+// Comprueba si la VPN del telefono esta desviando el trafico de la red local.
+// Si es asi, ningun otro equipo puede cargar la pagina, aunque el puerto
+// escuche: las respuestas salen por el tunel.
+async function diagnosticoRedLocal() {
+  const ifaces = os.networkInterfaces();
+  let interfaz = "";
+  let ip = "";
+  for (const [nombre, lista] of Object.entries(ifaces)) {
+    if (/^(dummy|p2p|ip6tnl|lo|rmnet|ccmni|pdp|clat|v4-)/i.test(nombre)) continue;
+    if (!/^(wlan|eth|ap|rndis|usb)/i.test(nombre)) continue;
+    for (const i of lista || []) {
+      if (i.family === "IPv4" && !i.internal) {
+        interfaz = nombre;
+        ip = i.address;
+        break;
+      }
+    }
+    if (ip) break;
+  }
+  if (!ip) return { ok: true, detalle: "No hay red local activa." };
+
+  // Destino de prueba: un equipo vecino de esa red o, si no hay, la puerta.
+  let destino = "";
+  try {
+    const { stdout } = await ejecutar("ip", ["-4", "neigh", "show", "dev", interfaz], {
+      timeout: 3000,
+    });
+    for (const linea of stdout.split("\n")) {
+      if (!/(REACHABLE|STALE|DELAY|PROBE)/.test(linea)) continue;
+      const partes = linea.trim().split(/\s+/);
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(partes[0])) {
+        destino = partes[0];
+        break;
+      }
+    }
+  } catch {}
+  if (!destino) {
+    const oct = ip.split(".");
+    destino = `${oct[0]}.${oct[1]}.${oct[2]}.1`;
+  }
+
+  try {
+    const { stdout } = await ejecutar("ip", ["route", "get", destino], { timeout: 3000 });
+    const linea = (stdout.split("\n")[0] || "").trim();
+    if (/\bdev\s+(tun|tap|wg|ppp|utun)\w*/.test(linea)) {
+      return {
+        ok: false,
+        ip,
+        interfaz,
+        destino,
+        detalle: `La VPN envia el trafico hacia ${destino} por el tunel, no por ${interfaz}.`,
+      };
+    }
+    return { ok: true, ip, interfaz, destino };
+  } catch {
+    return { ok: true, ip, interfaz, destino, detalle: "No se pudo comprobar la ruta." };
+  }
+}
+
 async function estadoCompleto(req) {
   const carpeta = carpetaDeCookie(req);
   const datos = {
@@ -1586,6 +1645,8 @@ async function estadoCompleto(req) {
     proyectosRaiz: config.proyectosRaiz,
     autoSync: config.autoSync,
     modelo: config.modelo,
+    puerto: config.puerto,
+    redLocal: await diagnosticoRedLocal(),
     github: usuarioGitHubRapido(),
   };
   if (carpeta) datos.repo = await estadoRepoRapido(carpeta);
@@ -1599,6 +1660,11 @@ async function manejarApi(req, res, url) {
   try {
     if (ruta === "/__api/estado" && (metodo === "GET" || metodo === "HEAD")) {
       enviarJson(res, 200, await estadoCompleto(req));
+      return true;
+    }
+
+    if (ruta === "/__api/red" && (metodo === "GET" || metodo === "HEAD")) {
+      enviarJson(res, 200, { ok: true, redLocal: await diagnosticoRedLocal() });
       return true;
     }
 
