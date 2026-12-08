@@ -376,7 +376,10 @@ cerrada, firewall o PIA bloqueando la LAN).
 
 - Enciende primero el proxy del PC, luego usa el conector como siempre.
 - Si el PC está apagado, el relay sale directo solo: no hay que tocar nada, pero
-  un modelo restringido por país puede volver a dar `403`.
+  un modelo restringido por país puede volver a dar `403`. Además recuerda 30 s
+  que el PC no responde para no esperar en cada petición.
+- El relay arranca solo al abrir un terminal (login) si no estaba: así el agente
+  nunca se queda sin salida al reiniciar AntiGem.
 - Para dejar de usar el proxy **ya mismo**: `bash quitar-proxy.sh` (el relay sale
   directo al instante).
 - Para quitarlo del todo (variable incluida): `bash quitar-proxy.sh --todo` y

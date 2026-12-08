@@ -32,6 +32,7 @@ const ESPERA_CONEXION = 8000;
 /* ------------------------------------------------------------------ */
 
 let cache = { cuando: 0, mtime: 0, datos: null };
+let pcCaidoHasta = 0; // evita esperar al PC en cada peticion si esta apagado
 
 function config() {
   let st;
@@ -282,11 +283,12 @@ servidor.on("connect", async (req, socket, cabeza) => {
   let arriba = null;
   let modo = "directo";
 
-  if (cfg.activo && cfg.pc) {
+  if (cfg.activo && cfg.pc && Date.now() >= pcCaidoHasta) {
     try {
       arriba = await tunelPorPc(cfg, host, puerto);
       modo = "pc";
     } catch (e) {
+      pcCaidoHasta = Date.now() + 30 * 1000;
       log(`PC no disponible (${e.message}); voy directo a ${host}:${puerto}`);
       arriba = null;
     }
