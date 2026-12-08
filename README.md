@@ -295,10 +295,97 @@ Para tener **las dos cosas a la vez** hay dos caminos:
    `bash probar-lan.sh` (debe decir LISTO) y `bash probar-modelo.sh` (debe
    responder OK).
 2. **Teléfono sin VPN** y enviar el tráfico de los modelos a través de la VPN
-   del otro dispositivo. Eso exige un **proxy** en el otro equipo y que
-   OpenCode lo use; no funciona solo con abrir la página. Es más frágil y
-   depende del sistema del otro equipo. Si lo necesitas, hay que montarlo
-   aparte.
+   del otro dispositivo. Ese es el modo **Modelos por la VPN del PC**, ya
+   incluido para Windows (ver justo abajo). Es la única forma de que el teléfono
+   siga sin VPN y los modelos salgan por el país del PC.
+
+### Modelos por la VPN del PC (Windows + PIA)
+
+Así el teléfono queda **sin VPN** (la Wi-Fi funciona normal) y las peticiones a
+los modelos salen por la **VPN del PC**. El recorrido es:
+
+```
+PC (Chrome) --Wi-Fi--> Teléfono :4096 --> OpenCode --> relay 127.0.0.1:8898
+                                                              |
+                                                              v
+                                              PC :8888 (proxy) --> PIA --> proveedor
+```
+
+El relay del teléfono intenta el PC y, si no está encendido, **sale directo**
+para no dejar al agente sin modelos.
+
+#### En el PC (una vez)
+
+1. Conecta **PIA** y deja que funcione como siempre.
+2. En PIA, activa el acceso a la red local: **Settings → Network → Allow LAN
+   traffic** (o el interruptor equivalente de tu versión). Sin eso, la VPN del
+   PC puede bloquear la entrada al puerto del proxy.
+3. Copia la carpeta `pc-windows` (como en el paso 2) y abre
+   **`Iniciar-Proxy-VPN.bat`**. Si SmartScreen avisa, **Más información →
+   Ejecutar de todas formas**. La ventana muestra algo así:
+
+   ```
+   Proxy activo en el puerto 8888.
+     Direccion:  http://192.168.1.100:8888
+   Salida a Internet de este PC: 198.51.100.23
+     (debe ser la IP de la VPN; comprueba que PIA esta conectada)
+   ```
+
+   Apunta la **dirección** y comprueba que la IP de salida **no** es la de tu
+   casa: esa es la IP de PIA.
+4. Firewall: si el `.bat` se abrió como administrador, crea la regla solo. Si
+   no, abre PowerShell como administrador una vez:
+
+   ```powershell
+   netsh advfirewall firewall add rule name="AntiGem Proxy VPN" dir=in action=allow protocol=TCP localport=8888 profile=private
+   ```
+
+Deja esa ventana abierta mientras uses los modelos. Para pararlo, ciérrala o
+abre **`Detener-Proxy-VPN.bat`**.
+
+#### En el teléfono (una vez)
+
+```bash
+cd "/storage/emulated/0/Download/AntiGem/PC conector"
+bash usar-proxy.sh 192.168.1.100 8888
+```
+
+Cambia la IP por la que mostró el PC. Si pusiste clave al proxy
+(`Iniciar-Proxy-VPN.bat -Clave "algo"`), añádela al final:
+`bash usar-proxy.sh 192.168.1.100 8888 algo`.
+
+El comando:
+
+- guarda el PC en `proxy-modelos.json` (el relay lo relee solo, sin reiniciar);
+- añade `HTTPS_PROXY` a `~/.zprofile` para que OpenCode use el relay local;
+- arranca el relay si no estaba.
+
+Como OpenCode lee esa variable **al arrancar**, la primera vez hay que **cerrar
+AntiGem del todo y volver a abrirlo**. Después:
+
+```bash
+bash probar-proxy.sh
+bash probar-modelo.sh
+```
+
+`probar-proxy.sh` debe terminar en **OK** y mostrar la IP pública del PC. Si
+dice que el relay sale directo, el proxy del PC no está respondiendo (ventana
+cerrada, firewall o PIA bloqueando la LAN).
+
+#### Uso diario y apagado
+
+- Enciende primero el proxy del PC, luego usa el conector como siempre.
+- Si el PC está apagado, el relay sale directo solo: no hay que tocar nada, pero
+  un modelo restringido por país puede volver a dar `403`.
+- Para dejar de usar el proxy **ya mismo**: `bash quitar-proxy.sh` (el relay sale
+  directo al instante).
+- Para quitarlo del todo (variable incluida): `bash quitar-proxy.sh --todo` y
+  reinicia AntiGem una vez. El conector puede seguir arrancado.
+- Si cambia la IP del PC, repite `bash usar-proxy.sh IP-NUEVA 8888`.
+
+> El proxy del PC **no se abre a Internet**: solo escucha en tu Wi-Fi. Aun así,
+> si la Wi-Fi es compartida, ponle clave. El relay del teléfono escucha solo en
+> `127.0.0.1`, así que ningún otro equipo puede usarlo.
 
 ### VPN en el PC (cliente)
 
@@ -389,7 +476,9 @@ mayúsculas/minúsculas: se guarda en mayúsculas.
 El modelo elegido no funciona desde el país de la **IP del teléfono** (no
 importa la VPN del dispositivo que abre la página). Para comprobarlo:
 `bash probar-modelo.sh`. Arreglo: enciende la VPN del teléfono y deja la red
-local fuera de ella, como explica la sección [Con VPN](#6-con-vpn). También
+local fuera de ella, como explica la sección [Con VPN](#6-con-vpn); o, si
+prefieres el teléfono sin VPN, activa **Modelos por la VPN del PC** (misma
+sección). También
 puedes abrir el selector de modelo de la barra superior y elegir **Big Pickle**
 (o otro que te funcione); ese modelo se recuerda para las próximas sesiones del
 proyecto. Si quieres cambiar el modelo con el que empiezan todas las sesiones
@@ -446,12 +535,20 @@ PowerShell**.
 | `probar-vpn.sh` | Comprueba el conector con o sin VPN (direcciones, red local, GitHub, repos). |
 | `probar-lan.sh` | Prueba la red local: ruta, ping al router y al otro equipo, y salud del conector. |
 | `probar-modelo.sh` | Pide una respuesta mínima al modelo y avisa si el país lo bloquea. |
+| `usar-proxy.sh` | Activa “modelos por la VPN del PC” (guarda el PC y pone `HTTPS_PROXY`). |
+| `probar-proxy.sh` | Comprueba el relay, el PC y la IP de salida (con VPN). |
+| `quitar-proxy.sh` | Desactiva el modo proxy; `--todo` quita también la variable. |
+| `proxy-modelos.mjs` | Relay local `127.0.0.1:8898` hacia el proxy del PC (con vuelta directa). |
 | `detener.sh` | Apaga el conector. |
 | `config.json` | Se crea solo: puerto, clave, carpetas, repos, `proyectosRaiz` y `modelo`. **No compartir.** |
+| `proxy-modelos.json` | Se crea con `usar-proxy.sh`: PC, puerto y clave del proxy. **No compartir.** |
 | `pc-windows/Conectar-PC.bat` | Lanzador para Windows. |
 | `pc-windows/Conectar-PC.ps1` | Comprueba el teléfono y arranca el túnel local. |
 | `pc-windows/Tunel-PC.ps1` | Túnel TCP `127.0.0.1` → teléfono (sin instalar nada). |
 | `pc-windows/Desconectar-PC.bat` | Cierra el túnel local. |
+| `pc-windows/Iniciar-Proxy-VPN.bat` | Arranca el proxy de modelos por la VPN (Windows). |
+| `pc-windows/Detener-Proxy-VPN.bat` | Para ese proxy. |
+| `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro; no instala nada. |
 | `pc-windows/telefono.txt` | IP(s) guardadas (se crea en el PC; acepta varias). |
 | `pc-windows/puerto.txt` | Puerto guardado (se crea en el PC). |
 
@@ -479,6 +576,9 @@ PowerShell**.
    teléfono. Así Chrome considera la página “local seguro” y permite elegir una
    carpeta de Windows con la API de archivos.
 9. No modifica ni reinicia OpenCode: solo lo publica en la LAN.
+10. Si se activa el modo proxy, un relay en `127.0.0.1:8898` recibe el HTTPS del
+    agente y lo reenvía con `CONNECT` al proxy del PC, que sale por su VPN. Si
+    el PC no responde, el relay conecta directo.
 
 ### ¿Por qué el túnel en el PC?
 

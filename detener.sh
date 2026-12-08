@@ -42,7 +42,7 @@ for d in /proc/[0-9]*; do
   while IFS= read -r -d '' a; do args+=("$a"); done 2>/dev/null <"$d/cmdline" || continue
   [ "${#args[@]}" -ge 2 ] || continue
   case "$(basename "${args[0]}")" in node | nodejs) ;; *) continue ;; esac
-  case "${args[1]}" in server.mjs | "$DIR/server.mjs") ;; *) continue ;; esac
+  case "${args[1]}" in server.mjs | "$DIR/server.mjs" | proxy-modelos.mjs | "$DIR/proxy-modelos.mjs") ;; *) continue ;; esac
   if [ "$(readlink "$d/cwd" 2>/dev/null || true)" = "$DIR" ]; then
     kill "$p" 2>/dev/null || true
   fi

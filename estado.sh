@@ -160,5 +160,24 @@ if command -v ip >/dev/null 2>&1; then
     fi
   fi
 fi
+
+# Modo "modelos por la VPN del PC".
+if [ -f "$DIR/proxy-modelos.json" ]; then
+  PXY="$("$NODE" -e '
+    try {
+      const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      console.log((c.activo ? "1" : "0") + " " + (c.pc || ""));
+    } catch { console.log("0 "); }
+  ' "$DIR/proxy-modelos.json" 2>/dev/null)"
+  PACTIVO="$(echo "$PXY" | cut -d' ' -f1)"
+  PPC="$(echo "$PXY" | cut -d' ' -f2)"
+  if [ "$PACTIVO" = "1" ]; then
+    echo "  Modelos:  por el proxy del PC ($PPC)"
+    echo "            relay local 127.0.0.1:8898"
+  else
+    echo "  Modelos:  directos (proxy del PC desactivado)"
+  fi
+  echo ""
+fi
 echo "=============================================="
 echo ""

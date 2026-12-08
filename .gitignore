@@ -2,6 +2,9 @@
 config.json
 pc-conector.pid
 pc-conector.log
+proxy-modelos.json
+proxy-modelos.log
+proxy-modelos.log.1
 
 # Pruebas locales
 ocweb/
