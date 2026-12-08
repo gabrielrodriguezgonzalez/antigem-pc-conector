@@ -109,15 +109,9 @@ public class AntiGemProxy
                 string metodo = partes[0];
                 string destino = partes[1];
 
-                if (!Autorizado(lineas))
-                {
-                    Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + " rechazado (clave)");
-                    Responder(flujo, "407 Proxy Authentication Required",
-                        "Proxy-Authenticate: Basic realm=\"AntiGem\"\r\n");
-                    return;
-                }
-
                 // Informacion para la prueba desde el telefono.
+                // Va antes de la clave para que la comprobacion funcione
+                // tambien cuando el proxy tiene contrasena.
                 if (metodo == "GET" && destino.EndsWith("/__proxyinfo"))
                 {
                     string salida = IpPublica();
@@ -129,6 +123,14 @@ public class AntiGemProxy
                     flujo.Write(cb, 0, cb.Length);
                     flujo.Write(bytes, 0, bytes.Length);
                     flujo.Flush();
+                    return;
+                }
+
+                if (!Autorizado(lineas))
+                {
+                    Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + " rechazado (clave)");
+                    Responder(flujo, "407 Proxy Authentication Required",
+                        "Proxy-Authenticate: Basic realm=\"AntiGem\"\r\n");
                     return;
                 }
 
