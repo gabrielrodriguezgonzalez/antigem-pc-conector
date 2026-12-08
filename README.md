@@ -317,16 +317,27 @@ para no dejar al agente sin modelos.
 #### En el PC (una vez)
 
 1. Conecta **PIA** y deja que funcione como siempre.
-2. En PIA, activa el acceso a la red local: **Settings → Network → Allow LAN
+2. **Tiene que ser la app de PIA para Windows**, no la extensión de Chrome. La
+   extensión solo protege al navegador: el proxy es otro programa y no pasa por
+   ella. Si en el PC solo usas la extensión, instala la app de PIA con la misma
+   cuenta.
+3. En PIA, activa el acceso a la red local: **Settings → Network → Allow LAN
    traffic** (o el interruptor equivalente de tu versión). Sin eso, la VPN del
    PC puede bloquear la entrada al puerto del proxy.
-   Deja también **Split Tunnel desactivado** (PIA → Settings → Split Tunnel).
-   Si lo usas, añade **Windows PowerShell** a la lista de la VPN
-   (`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`); si el proxy
-   queda fuera del túnel, saldrá por la IP de casa y los modelos seguirán
-   geobloqueados. Para saberlo con seguridad, abre **`Comprobar-PIA-Proxy.bat`**:
-   compara la IP del PC con la del proxy y te dice si falta algo.
-3. Copia la carpeta `pc-windows` (como en el paso 2) y abre
+4. El **Split Tunnel** tiene que estar **desactivado** (PIA → Settings → Split
+   Tunnel). Si está activado, PowerShell se queda fuera de la VPN y el proxy
+   sale por la IP de casa aunque el navegador salga por PIA; entonces los
+   modelos siguen geobloqueados.
+   - Opción rápida: abre **`Desactivar-SplitTunnel.bat`** como administrador.
+     Usa `piactl`, la herramienta que ya viene con PIA, y te confirma el cambio.
+     Con `-Estado` solo lo consulta y con `-Activar` lo vuelve a encender.
+   - A mano: PIA → Settings (engranaje) → Split Tunnel → desactivar.
+   - Si prefieres mantenerlo, añade **Windows PowerShell** a la lista de la VPN
+     (`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`).
+   Con **`Comprobar-PIA-Proxy.bat`** ves de una vez la IP directa del PC, la del
+   proxy, la ruta principal, si PIA está instalada y conectada y si el Split
+   Tunnel está activo.
+5. Copia la carpeta `pc-windows` (como en la sección del conector) y abre
    **`Iniciar-Proxy-VPN.bat`**. Si SmartScreen avisa, **Más información →
    Ejecutar de todas formas**. La ventana muestra algo así:
 
@@ -339,7 +350,7 @@ para no dejar al agente sin modelos.
 
    Apunta la **dirección** y comprueba que la IP de salida **no** es la de tu
    casa: esa es la IP de PIA.
-4. Firewall: si el `.bat` se abrió como administrador, crea la regla solo. Si
+6. Firewall: si el `.bat` se abrió como administrador, crea la regla solo. Si
    no, abre PowerShell como administrador una vez:
 
    ```powershell
@@ -557,7 +568,8 @@ PowerShell**.
 | `pc-windows/Desconectar-PC.bat` | Cierra el túnel local. |
 | `pc-windows/Iniciar-Proxy-VPN.bat` | Arranca el proxy de modelos por la VPN (Windows). |
 | `pc-windows/Detener-Proxy-VPN.bat` | Para ese proxy. |
-| `pc-windows/Comprobar-PIA-Proxy.bat` | Dice si el proxy sale por PIA o por la IP de casa. |
+| `pc-windows/Comprobar-PIA-Proxy.bat` | Dice si el proxy sale por PIA; muestra PIA, Split Tunnel y adaptadores. |
+| `pc-windows/Desactivar-SplitTunnel.bat` | Apaga (o enciende con `-Activar`) el Split Tunnel de PIA con `piactl`. |
 | `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro; no instala nada. |
 | `pc-windows/telefono.txt` | IP(s) guardadas (se crea en el PC; acepta varias). |
 | `pc-windows/puerto.txt` | Puerto guardado (se crea en el PC). |
