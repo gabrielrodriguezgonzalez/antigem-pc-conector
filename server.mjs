@@ -132,6 +132,14 @@ function cargarConfig() {
     cambios = true;
   }
 
+  // Modelo con el que empiezan las sesiones creadas desde el PC.
+  // Formato: "proveedor/modelo", por ejemplo "opencode/big-pickle".
+  if (typeof cfg.modelo === "string") cfg.modelo = cfg.modelo.trim();
+  if (!cfg.modelo || !/^[A-Za-z0-9_.-]+\/[^/\s]+$/.test(cfg.modelo)) {
+    cfg.modelo = "opencode/big-pickle";
+    cambios = true;
+  }
+
   // Carpeta donde se crean los proyectos nuevos del PC.
   if (typeof cfg.proyectosRaiz !== "string" || !cfg.proyectosRaiz.startsWith("/")) {
     const base = "/storage/emulated/0/Download/AntiGem";
@@ -150,6 +158,15 @@ function cargarConfig() {
 const config = cargarConfig();
 const CLAVE = config.clave;
 const PUERTO = Number(process.env.AG_PORT || config.puerto);
+
+/** Modelo con el que empiezan las sesiones nuevas del PC. */
+function modeloPorDefecto() {
+  const texto = String(config.modelo || "opencode/big-pickle").trim();
+  const corte = texto.indexOf("/");
+  const providerID = corte > 0 ? texto.slice(0, corte) : "opencode";
+  const id = corte > 0 ? texto.slice(corte + 1) : "big-pickle";
+  return { id, providerID, variant: "default" };
+}
 
 function guardarConfig() {
   try {
@@ -893,8 +910,9 @@ async function crearRepo(carpeta, nombrePedido) {
       "Proyecto creado desde AntiGem",
       "--no-gpg-sign",
     ]);
-    if (!commit.ok && !/nothing to commit|no changes added/i.test(commit.error)) {
-      throw new Error(`No se pudo crear el commit: ${commit.error.slice(0, 200)}`);
+    const salidaCommit = `${commit.salida || ""}\n${commit.error || ""}`;
+    if (!commit.ok && !/nothing to commit|nothing added to commit|no changes added/i.test(salidaCommit)) {
+      throw new Error(`No se pudo crear el commit: ${salidaCommit.trim().slice(0, 300)}`);
     }
 
     let url = "";
@@ -989,7 +1007,8 @@ async function commitYEmpuje(carpeta) {
       `AntiGem: cambios automaticos (${hora})`,
       "--no-gpg-sign",
     ]);
-    if (!commit.ok && !/nothing to commit|no changes added/i.test(commit.error)) {
+    const salidaCommit = `${commit.salida || ""}\n${commit.error || ""}`;
+    if (!commit.ok && !/nothing to commit|nothing added to commit|no changes added/i.test(salidaCommit)) {
       return;
     }
 
@@ -1551,6 +1570,7 @@ async function estadoCompleto(req) {
     })),
     proyectosRaiz: config.proyectosRaiz,
     autoSync: config.autoSync,
+    modelo: config.modelo,
     github: usuarioGitHubRapido(),
   };
   if (carpeta) datos.repo = await estadoRepoRapido(carpeta);
@@ -2044,6 +2064,11 @@ async function reenviar(req, res, carpeta, reintentar = true) {
     if (datos && typeof datos === "object" && !Array.isArray(datos)) {
       if (esCrearSesion(req, ruta)) {
         datos.location = { directory: carpeta };
+        // Sin modelo, OpenCode usa el primero de la lista, que puede no estar
+        // disponible en el pais. Las sesiones del PC empiezan con uno que si.
+        if (!datos.model || !datos.model.providerID || !datos.model.id) {
+          datos.model = modeloPorDefecto();
+        }
       } else {
         datos.directory = carpeta;
       }

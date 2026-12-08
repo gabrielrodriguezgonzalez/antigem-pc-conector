@@ -58,6 +58,7 @@ La primera vez se crea `config.json` con una clave. Verás algo así:
   Proceso:  activo (PID 12345)
   Puerto:   4096
   Clave:    A7K2M9QX
+  Modelo:   opencode/big-pickle
   Salud:    {"conector":true,"opencode":true,"version":3,"interfaz":"escritorio"}
 
   Carpetas de trabajo (PC):
@@ -136,7 +137,11 @@ cree el agente aparece ahí.
   plegables.
 - Si el agente pide permiso, sale una barra para permitir una vez, siempre o
   denegar.
-- El selector de la barra superior cambia el modelo de la sesión.
+- El selector de la barra superior cambia el modelo de la sesión. El modelo que
+  elijas se recuerda para las sesiones nuevas de ese proyecto.
+- Las sesiones nuevas empiezan con el modelo indicado en `"modelo"` de
+  `config.json` (por defecto `opencode/big-pickle`), no con el primero de la
+  lista, que puede no estar disponible en tu país.
 - **Detener** interrumpe la tarea en curso.
 
 ### Archivos
@@ -252,6 +257,14 @@ el servidor solo cuando está corriendo. Luego recarga la página.
 Mira la clave con `bash estado.sh` o en `config.json`. No distingue
 mayúsculas/minúsculas: se guarda en mayúsculas.
 
+### El agente responde “This model is not available in your country”
+
+El modelo elegido no funciona desde tu país. Abre el selector de modelo de la
+barra superior y elige **Big Pickle** (o otro que te funcione); ese modelo se
+recuerda para las próximas sesiones del proyecto. Si quieres cambiar el modelo
+con el que empiezan todas las sesiones nuevas, edita `"modelo"` en
+`config.json` (formato `proveedor/modelo`) y reinicia el conector.
+
 ### El repositorio no se crea
 
 - Comprueba en el teléfono que `gh auth status` funciona. Si no, ejecuta
@@ -259,6 +272,9 @@ mayúsculas/minúsculas: se guarda en mayúsculas.
 - Si el nombre está ocupado, el conector prueba `antigem-<nombre>-2`, `-3`, etc.
 - Si ya había un `.git` con otro remoto, se respeta ese remoto en vez de crear
   otro repositorio.
+- Si la carpeta ya tenía commits locales (por un intento anterior), pulsa otra
+  vez **Crear repositorio público**: ahora reutiliza ese commit y solo crea y
+  sube el repositorio que falte.
 
 ### La página carga pero no responde
 
@@ -295,7 +311,7 @@ PowerShell**.
 | `iniciar.sh` | Arranca el conector en segundo plano. |
 | `estado.sh` | Muestra IP, puerto, clave, salud, carpetas y repositorios. |
 | `detener.sh` | Apaga el conector. |
-| `config.json` | Se crea solo: puerto, clave, carpetas, repos y `proyectosRaiz`. **No compartir.** |
+| `config.json` | Se crea solo: puerto, clave, carpetas, repos, `proyectosRaiz` y `modelo`. **No compartir.** |
 | `pc-windows/Conectar-PC.bat` | Lanzador para Windows. |
 | `pc-windows/Conectar-PC.ps1` | Comprueba el teléfono y arranca el túnel local. |
 | `pc-windows/Tunel-PC.ps1` | Túnel TCP `127.0.0.1` → teléfono (sin instalar nada). |

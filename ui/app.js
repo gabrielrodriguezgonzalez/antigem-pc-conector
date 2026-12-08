@@ -599,7 +599,23 @@ function modeloCorto(modelo) {
 async function nuevaSesion() {
   try {
     const datos = await apiJson("/api/session", {});
-    const sesion = datos.data;
+    let sesion = datos.data;
+    // El servidor la crea con un modelo que funciona; si en este proyecto el
+    // usuario eligió otro, se respeta.
+    const elegido = modeloGuardado();
+    if (elegido && elegido !== `${sesion.model?.providerID}/${sesion.model?.id}`) {
+      const corte = elegido.indexOf("/");
+      const providerID = corte > 0 ? elegido.slice(0, corte) : "opencode";
+      const id = corte > 0 ? elegido.slice(corte + 1) : "big-pickle";
+      try {
+        await apiJson(`/api/session/${encodeURIComponent(sesion.id)}/model`, {
+          model: { id, providerID, variant: "default" },
+        });
+        sesion.model = { id, providerID, variant: "default" };
+      } catch {
+        // Si ese modelo ya no existe, se queda el modelo por defecto.
+      }
+    }
     S.sesiones.unshift(sesion);
     renderSesiones();
     await abrirSesion(sesion.id, true);
@@ -644,6 +660,18 @@ function modeloNombre(ref) {
     (m) => m.providerID === ref.providerID && (m.modelID === ref.id || m.id === ref.id),
   );
   return encontrado ? encontrado.name || encontrado.modelID : `${ref.providerID}/${ref.id}`;
+}
+
+function modeloGuardado() {
+  try {
+    return (
+      localStorage.getItem(`ag_modelo:${S.carpeta}`) ||
+      (S.estado && S.estado.modelo) ||
+      ""
+    );
+  } catch {
+    return (S.estado && S.estado.modelo) || "";
+  }
 }
 
 async function cargarModelos() {
@@ -707,6 +735,9 @@ async function cambiarModelo() {
       { model: { id, providerID, variant: "default" } },
     );
     S.sesion.model = { id, providerID, variant: "default" };
+    try {
+      localStorage.setItem(`ag_modelo:${S.carpeta}`, valor);
+    } catch {}
     renderCabeceraSesion();
     toast(`Modelo: ${modeloNombre({ id, providerID })}`);
     programarCicloChat(500);
@@ -835,8 +866,11 @@ function renderMensajes() {
       html.push(renderAsistente(m));
     } else if (m.type === "idle") {
       if (m.outcome === "failed" && m.error) {
+        const pais = m.error.type === "provider.auth" || m.error.status === 403 ||
+          /not available in your country/i.test(m.error.message || "");
         html.push(`<div class="mensaje sistema"><div class="cuerpo">
           <div class="error-msg">${esc(m.error.message || "El agente se detuvo por un error.")}</div>
+          ${pais ? '<div class="error-hint">Ese modelo no está disponible en tu país. Elige otro arriba, por ejemplo <b>Big Pickle</b>, y vuelve a enviar el mensaje.</div>' : ""}
         </div></div>`);
       } else if (m.outcome === "interrupted") {
         html.push('<div class="mensaje sistema"><div class="cuerpo">Interrumpido</div></div>');

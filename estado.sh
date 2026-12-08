@@ -25,6 +25,8 @@ leer_campo() {
 PUERTO="$(leer_campo puerto)"
 [ -n "$PUERTO" ] || PUERTO=4096
 CLAVE="$(leer_campo clave)"
+MODELO="$(leer_campo modelo)"
+[ -n "$MODELO" ] || MODELO="opencode/big-pickle"
 
 SALUD=""
 if command -v curl >/dev/null 2>&1; then
@@ -73,6 +75,7 @@ echo "=============================================="
 echo "  Proceso:  activo${PID:+ (PID $PID)}"
 echo "  Puerto:   $PUERTO"
 echo "  Clave:    $CLAVE"
+echo "  Modelo:   $MODELO"
 echo "  Salud:    $SALUD"
 echo ""
 
