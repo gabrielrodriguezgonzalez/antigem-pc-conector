@@ -256,6 +256,10 @@ Soluciones, de la más recomendable a la más simple:
    impide el acceso a la red local: desactívalo en Ajustes de Android → Red →
    VPN → AdGuard VPN.
 
+Prueba rápida en el terminal del teléfono: `ping -c 1 192.168.1.1` (la puerta
+de enlace de tu Wi-Fi). Si pierde el 100 %, la VPN está bloqueando la red
+local y ningún otro equipo podrá entrar hasta excluir AntiGem o apagar la VPN.
+
 La dirección que se usa en ese caso es siempre la de la **Wi-Fi o el punto de
 acceso** (por ejemplo `http://10.222.65.185:4096`), nunca la `198.18.0.1` de
 la VPN: esa solo la alcanzan equipos dentro de la misma VPN.

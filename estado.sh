@@ -141,7 +141,7 @@ echo ""
 if command -v ip >/dev/null 2>&1; then
   INTERFAZ="$(ip -4 -o addr show 2>/dev/null | awk '$2 ~ /^(wlan|ap|eth|rndis|usb)/ {print $2; exit}')"
   if [ -n "$INTERFAZ" ]; then
-    VECINO="$(ip neigh show dev "$INTERFAZ" 2>/dev/null | awk '$NF == "REACHABLE" || $NF == "STALE" {print $1; exit}')"
+    VECINO="$(ip -4 neigh show dev "$INTERFAZ" 2>/dev/null | awk '$NF == "REACHABLE" || $NF == "STALE" {print $1; exit}')"
     if [ -z "$VECINO" ]; then
       VECINO="$(ip -4 -o addr show dev "$INTERFAZ" 2>/dev/null |
         awk '{split($4, a, "/"); split(a[1], b, "."); print b[1] "." b[2] "." b[3] ".1"; exit}')"
