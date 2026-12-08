@@ -6,7 +6,8 @@ Windows**, usando la misma Wi-Fi.
 
 Sin VS Code. Sin SSH. Sin instalar nada en el PC. Solo el navegador.
 
-[Repositorio en GitHub](https://github.com/Yandrox/antigem-pc-conector) · Licencia MIT
+[Repositorio en GitHub](https://github.com/gabrielrodriguezgonzalez/antigem-pc-conector) ·
+Licencia MIT
 
 ```
 PC (Chrome / Edge)  --- Wi-Fi --->  Teléfono: conector (4096)  --->  OpenCode de AntiGem
