@@ -5,6 +5,14 @@
 # 3. Abre Chrome/Edge en esa direccion para poder elegir una carpeta del PC.
 #
 # No necesita instalar nada: usa PowerShell, incluido en Windows 10/11.
+#
+# Tambien acepta una IP concreta:
+#   Conectar-PC.bat -Ip 192.168.1.50
+#   (o la IP de la VPN, si el telefono y el PC estan dentro de la misma VPN)
+
+param(
+    [Alias("Ip")][string]$Direccion = ""
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -73,76 +81,109 @@ if (Test-Path $portFile) {
     if ($t -match "^\d+$") { $puerto = [int]$t }
 }
 
-$ip = ""
+function Normalizar-Direccion([string]$valor) {
+    $texto = ($valor -replace "\s+", "").Trim()
+    if ([string]::IsNullOrWhiteSpace($texto)) { return $null }
+    $servidor = $texto
+    $puertoDestino = $puerto
+    if ($servidor -match "^https?://") {
+        try {
+            $u = [uri]$servidor
+            $servidor = $u.Host
+            if ($u.Port -gt 0) { $puertoDestino = $u.Port }
+        } catch { return $null }
+    } else {
+        $servidor = $servidor -replace "/.*$", ""
+        if ($servidor -match "^(.*):(\d+)$") {
+            $servidor = $Matches[1]
+            $puertoDestino = [int]$Matches[2]
+        }
+    }
+    $servidor = $servidor.Trim()
+    if ($servidor -notmatch "^[A-Za-z0-9\.\-]+$") { return $null }
+    return @{ Host = $servidor; Puerto = $puertoDestino }
+}
+
+# Puede haber varias direcciones guardadas: la Wi-Fi, la de la VPN, etc.
+# Se prueban todas hasta que una responda.
+$candidatas = New-Object System.Collections.ArrayList
+function Agregar-Candidata([string]$valor) {
+    foreach ($parte in ($valor -split "[,\s;]+")) {
+        $limpia = $parte.Trim()
+        if (-not [string]::IsNullOrWhiteSpace($limpia) -and -not $candidatas.Contains($limpia)) {
+            [void]$candidatas.Add($limpia)
+        }
+    }
+}
+
+Agregar-Candidata $Direccion
 if (Test-Path $ipFile) {
-    $ip = (Get-Content $ipFile -Raw).Trim()
+    foreach ($linea in (Get-Content $ipFile)) { Agregar-Candidata $linea }
 }
-
-if ([string]::IsNullOrWhiteSpace($ip)) {
-    Write-Host "  Escribe la IP que muestra el telefono al iniciar el conector."
-    Write-Host "  Ejemplo: 192.168.1.50"
-    Write-Host ""
-    $ip = (Read-Host "  IP del telefono").Trim()
-    if ([string]::IsNullOrWhiteSpace($ip)) {
-        Write-Host ""
-        Write-Host "  No escribiste ninguna IP. Nada que hacer." -ForegroundColor Yellow
-        Read-Host "  Pulsa Enter para cerrar"
-        exit 1
-    }
-}
-
-# Aceptar tambien un enlace completo, por si se pega desde el navegador.
-$ip = $ip.Trim()
-if ($ip -match "^https?://") {
-    try {
-        $u = [uri]$ip
-        $ip = $u.Host
-        if ($u.Port -gt 0) { $puerto = $u.Port }
-    } catch {
-        Write-Host "  La direccion no parece valida." -ForegroundColor Red
-        Read-Host "  Pulsa Enter para cerrar"
-        exit 1
-    }
-} else {
-    $ip = $ip -replace "/.*$", ""
-    if ($ip -match "^(.*):(\d+)$") {
-        $ip = $Matches[1]
-        $puerto = [int]$Matches[2]
-    }
-}
-
-$ip = $ip.Trim()
-if ($ip -notmatch "^[A-Za-z0-9\.\-]+$") {
-    Write-Host "  La IP no parece valida: $ip" -ForegroundColor Red
-    Read-Host "  Pulsa Enter para cerrar"
-    exit 1
-}
-
-Set-Content -Path $ipFile -Value $ip -NoNewline
-Set-Content -Path $portFile -Value $puerto -NoNewline
-
-$base = "http://${ip}:${puerto}/"
-Write-Host "  Comprobando el telefono en $base ..." -ForegroundColor Gray
 
 $ok = $false
 $version = 0
 $detalle = ""
-try {
-    $r = Invoke-WebRequest -UseBasicParsing -Uri "${base}__health" -TimeoutSec 6
-    if ($r.StatusCode -eq 200) {
-        $datos = $r.Content | ConvertFrom-Json
-        if ($datos.conector -eq $true) {
-            $ok = $true
-            if ($datos.version) { $version = [int]$datos.version }
-        }
-        if ($ok -and $datos.opencode -ne $true) {
+$ip = ""
+$base = ""
+
+for ($intento = 1; $intento -le 3; $intento++) {
+    if ($candidatas.Count -eq 0) {
+        Write-Host "  Escribe la IP que muestra el telefono al iniciar el conector."
+        Write-Host "  Ejemplo: 192.168.1.50"
+        Write-Host "  Si hay VPN, vale la IP de la VPN que muestra bash estado.sh."
+        Write-Host ""
+        $nueva = (Read-Host "  IP del telefono").Trim()
+        if ([string]::IsNullOrWhiteSpace($nueva)) {
             Write-Host ""
-            Write-Host "  El conector responde, pero OpenCode no esta activo." -ForegroundColor Yellow
-            Write-Host "  Abre OpenCode dentro de AntiGem en el telefono y vuelve a intentarlo." -ForegroundColor Yellow
+            Write-Host "  No escribiste ninguna IP. Nada que hacer." -ForegroundColor Yellow
+            Read-Host "  Pulsa Enter para cerrar"
+            exit 1
+        }
+        Agregar-Candidata $nueva
+    }
+
+    foreach ($cand in @($candidatas)) {
+        $par = Normalizar-Direccion $cand
+        if (-not $par) {
+            Write-Host "  La direccion no parece valida: $cand" -ForegroundColor Yellow
+            continue
+        }
+        $intentoBase = "http://$($par.Host):$($par.Puerto)/"
+        Write-Host "  Comprobando el telefono en $intentoBase ..." -ForegroundColor Gray
+        try {
+            $r = Invoke-WebRequest -UseBasicParsing -Uri "${intentoBase}__health" -TimeoutSec 6
+            if ($r.StatusCode -eq 200) {
+                $datos = $r.Content | ConvertFrom-Json
+                if ($datos.conector -eq $true) {
+                    $ok = $true
+                    $ip = $par.Host
+                    $puerto = $par.Puerto
+                    $base = $intentoBase
+                    if ($datos.version) { $version = [int]$datos.version }
+                    if ($datos.opencode -ne $true) {
+                        Write-Host ""
+                        Write-Host "  El conector responde, pero OpenCode no esta activo." -ForegroundColor Yellow
+                        Write-Host "  Abre OpenCode dentro de AntiGem en el telefono y vuelve a intentarlo." -ForegroundColor Yellow
+                    }
+                    break
+                }
+            }
+        } catch {
+            $detalle = $_.Exception.Message
         }
     }
-} catch {
-    $detalle = $_.Exception.Message
+
+    if ($ok) { break }
+
+    Write-Host ""
+    Write-Host "  No respondio ninguna de estas direcciones:" -ForegroundColor Yellow
+    foreach ($c in $candidatas) { Write-Host "    - $c" -ForegroundColor DarkGray }
+    Write-Host ""
+    $nueva = (Read-Host "  Otra IP del telefono (Enter para salir)").Trim()
+    if ([string]::IsNullOrWhiteSpace($nueva)) { break }
+    $candidatas.Clear()
+    Agregar-Candidata $nueva
 }
 
 if (-not $ok) {
@@ -155,15 +196,37 @@ if (-not $ok) {
     Write-Host "   3. El conector debe estar iniciado (bash iniciar.sh)."
     Write-Host "   4. La IP debe ser la actual: en el telefono, bash estado.sh."
     Write-Host ""
-    if ($detalle) { Write-Host "  Detalle: $detalle" -ForegroundColor DarkGray }
-    if (Test-Path $ipFile) {
+
+    # Si el PC tiene una VPN activa, puede estar bloqueando la red local.
+    $vpnPC = $null
+    try {
+        $vpnPC = Get-NetAdapter -ErrorAction Stop | Where-Object {
+            $_.Status -eq "Up" -and
+            $_.InterfaceDescription -match "VPN|WireGuard|TAP|OpenVPN|Tailscale|ZeroTier|Wintun"
+        }
+    } catch { }
+    if ($vpnPC) {
+        Write-Host "  Hay una VPN activa en el PC:" -ForegroundColor Yellow
+        foreach ($v in $vpnPC) { Write-Host "   - $($v.Name): $($v.InterfaceDescription)" -ForegroundColor DarkGray }
+        Write-Host "  Permite el acceso a la red local en esa VPN (split tunneling) o"
+        Write-Host "  apagala mientras uses el conector."
+        Write-Host "  Si el telefono tambien esta en la VPN, usa su IP de VPN (bash estado.sh)."
         Write-Host ""
-        Write-Host "  Si la IP cambio, borra este archivo y vuelve a abrir el lanzador:" -ForegroundColor DarkGray
-        Write-Host "  $ipFile" -ForegroundColor DarkGray
     }
+
+    if ($detalle) { Write-Host "  Detalle: $detalle" -ForegroundColor DarkGray }
+    Write-Host ""
+    Write-Host "  Direcciones guardadas en: $ipFile" -ForegroundColor DarkGray
+    Write-Host "  Puedes editarlo (una IP por linea) o lanzar:" -ForegroundColor DarkGray
+    Write-Host "  Conectar-PC.bat -Ip 10.0.0.5" -ForegroundColor DarkGray
     Read-Host "  Pulsa Enter para cerrar"
     exit 1
 }
+
+# Guardar solo la direccion que funciono.
+Set-Content -Path $ipFile -Value $ip -NoNewline
+Set-Content -Path $portFile -Value $puerto -NoNewline
+
 
 if ($version -lt 3) {
     Write-Host ""

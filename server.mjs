@@ -757,16 +757,20 @@ function asegurarCredencialesGit() {
   return credencialesGit;
 }
 
-function slugGit(texto) {
-  const base = String(texto || "")
+// Nombre del repositorio: el que escribe el usuario, sin prefijos ni sufijos.
+// Solo se cambian espacios y caracteres que GitHub no acepta.
+function nombreRepo(texto) {
+  const limpio = String(texto || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/-{2,}/g, "-")
-    .slice(0, 70);
-  return base || "proyecto";
+    .replace(/^[-.]+/, "")
+    .slice(0, 90)
+    .replace(/[-.]+$/, "");
+  return limpio || "proyecto";
 }
 
 async function identidadGit(carpeta, usuario) {
@@ -920,15 +924,16 @@ async function crearRepo(carpeta, nombrePedido) {
     if (remoto.ok && remoto.salida.trim()) {
       url = remoto.salida.trim();
     } else {
-      let nombre = slugGit(nombrePedido || path.basename(base));
-      if (!nombre.startsWith("antigem-")) nombre = `antigem-${nombre}`;
-      let elegido = nombre;
+      const baseNombre = nombreRepo(nombrePedido || path.basename(base));
+      let elegido = baseNombre;
       for (let i = 2; i <= 25; i++) {
         if (!(await repoDisponible(github.usuario, elegido))) break;
-        elegido = `${nombre}-${i}`;
+        elegido = `${baseNombre}-${i}`;
       }
       if (await repoDisponible(github.usuario, elegido)) {
-        throw new Error("No se encontro un nombre libre para el repositorio.");
+        throw new Error(
+          `Ya existe un repositorio llamado ${github.usuario}/${baseNombre}. Elige otro nombre de proyecto.`,
+        );
       }
       await asegurarCredencialesGit();
       const creado = await ejecutar(
@@ -2149,37 +2154,37 @@ function reenviarWebSocket(req, socket, head) {
 // Servidor principal
 // ---------------------------------------------------------------------------
 
+function tipoInterfaz(nombre) {
+  if (/^(wlan|eth|ap|rndis|usb|wifi)/i.test(nombre)) return "red";
+  if (/^(tun|tap|wg|ppp|utun|vpn)/i.test(nombre)) return "vpn";
+  return "otra";
+}
+
 function ipsLocales() {
   const todas = [];
   const ifaces = os.networkInterfaces();
   for (const [nombre, lista] of Object.entries(ifaces)) {
+    // dummy, p2p y similares no llevan a ninguna parte desde el PC.
+    if (/^(dummy|p2p|ip6tnl|lo)/i.test(nombre)) continue;
     for (const iface of lista || []) {
       if (iface.family === "IPv4" && !iface.internal) {
-        todas.push({ nombre, ip: iface.address });
+        todas.push({ nombre, ip: iface.address, tipo: tipoInterfaz(nombre) });
       }
     }
   }
 
-  // Priorizar la Wi-Fi y las redes pensadas para compartir; si no hay,
-  // mostrar cualquier interfaz que no sea claramente virtual (VPN, etc.).
-  const principales = todas.filter((x) =>
-    /^(wlan|eth|ap|rndis|usb)/i.test(x.nombre),
-  );
-  const utiles = principales.length
-    ? principales
-    : todas.filter(
-        (x) => !/^(tun|tap|rmnet|dummy|p2p|ip6tnl|lo)/i.test(x.nombre),
-      );
-  const base = utiles.length ? utiles : todas;
-
+  // Primero la red normal (Wi-Fi, Ethernet, punto de acceso), luego la VPN y
+  // al final cualquier otra. Asi el PC ve las dos opciones si hay VPN.
+  const orden = { red: 0, vpn: 1, otra: 2 };
   const prioridad = (nombre) => {
     const m = nombre.match(/^(wlan|eth|ap|rndis|usb)/i);
     if (!m) return 9;
     return ["wlan", "eth", "ap", "rndis", "usb"].indexOf(m[1].toLowerCase());
   };
 
-  return base.sort(
+  return todas.sort(
     (a, b) =>
+      orden[a.tipo] - orden[b.tipo] ||
       prioridad(a.nombre) - prioridad(b.nombre) ||
       a.nombre.localeCompare(b.nombre) ||
       a.ip.localeCompare(b.ip),
@@ -2193,6 +2198,7 @@ const servidor = http.createServer(async (req, res) => {
   // Salud: publica lo minimo para que el lanzador del PC compruebe si hay enlace.
   if (ruta === "/__health") {
     const target = objetivoActual();
+    const ips = ipsLocales();
     res.writeHead(200, {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
@@ -2203,6 +2209,8 @@ const servidor = http.createServer(async (req, res) => {
         opencode: Boolean(target),
         version: 3,
         interfaz: "escritorio",
+        vpn: ips.some((x) => x.tipo === "vpn"),
+        ips: ips.map(({ nombre, ip, tipo }) => ({ nombre, ip, tipo })),
       }),
     );
     return;
@@ -2400,9 +2408,16 @@ servidor.listen(PUERTO, "0.0.0.0", () => {
   if (ips.length === 0) {
     console.log("  No se detecto una red Wi-Fi. Conecta el telefono a la Wi-Fi.");
   } else {
-    for (const { nombre, ip } of ips) {
-      console.log(`  En el PC abre:  http://${ip}:${PUERTO}`);
+    for (const { nombre, ip, tipo } of ips) {
+      const etiqueta =
+        tipo === "vpn" ? "  (VPN)" : tipo === "otra" ? "  (otra red)" : "";
+      console.log(`  En el PC abre:  http://${ip}:${PUERTO}${etiqueta}`);
       console.log(`  (interfaz ${nombre})`);
+      console.log("");
+    }
+    if (ips.some((x) => x.tipo === "vpn")) {
+      console.log("  Hay una VPN activa: usa la direccion de la VPN solo si el PC");
+      console.log("  tambien esta dentro de esa VPN. Si no, usa la de la Wi-Fi.");
       console.log("");
     }
   }

@@ -21,7 +21,8 @@ una clave antes de dejar entrar y ofrece una interfaz propia con:
 
 - **Chat** con el agente, con streaming, herramientas, permisos y modelos.
 - **Archivos**: árbol, visor y editor del proyecto (Ctrl+S guarda).
-- **Repo**: repositorio público en GitHub creado solo, con subida automática.
+- **Repo**: repositorio público en GitHub creado solo, con el nombre del
+  proyecto, y subida automática.
 - **PC**: vincula una carpeta real de Windows y sincroniza en ambos sentidos.
 
 ---
@@ -113,7 +114,8 @@ Cada vez que abres el lanzador se pregunta **dónde quieres trabajar hoy**:
 - **Nuevo proyecto**: crea una carpeta en
   `/storage/emulated/0/Download/AntiGem/Proyectos` (configurable con
   `proyectosRaiz` en `config.json`), la registra y crea un repositorio público
-  `antigem-<nombre>` en tu cuenta de GitHub.
+  en tu cuenta de GitHub **con el mismo nombre que escribiste** (por ejemplo
+  `mi-app`, sin prefijos).
 - **Carpetas recientes**: las últimas que usaste, a un clic.
 - **Explorar el teléfono**: navega por las carpetas y pulsa **Usar esta
   carpeta**.
@@ -154,7 +156,7 @@ cree el agente aparece ahí.
 ### Repo
 
 - Si el proyecto no está vinculado, **Crear repositorio público** hace todo:
-  git init, commit, repositorio `antigem-<nombre>` en GitHub y push.
+  git init, commit, repositorio con el nombre del proyecto en GitHub y push.
 - Con el vínculo activo, cada cambio se confirma y sube solo unos segundos
   después (debounce de ~6 s). Puedes desactivarlo con el interruptor o usar
   **Sincronizar ahora**.
@@ -198,7 +200,57 @@ Reglas:
 
 Si el teléfono cambia de IP (por ejemplo, al reiniciar el router), ejecuta
 `bash estado.sh`, borra `pc-windows/telefono.txt` y vuelve a abrir el lanzador
-para escribir la IP nueva.
+para escribir la IP nueva. También puedes arrancar directamente con una IP:
+
+```
+Conectar-PC.bat -Ip 10.0.0.5
+```
+
+`telefono.txt` acepta varias direcciones (una por línea o separadas por
+comas); el lanzador prueba todas hasta que una responda. Es útil cuando el
+teléfono tiene Wi-Fi y VPN a la vez.
+
+---
+
+## 6. Con VPN
+
+El conector está pensado para funcionar con una VPN **en el teléfono** o **en
+el PC**, sin abrir puertos ni crear túneles hacia Internet.
+
+### VPN en el teléfono (servidor o cliente)
+
+- El conector escucha en **todas** las interfaces, así que también responde en
+  la dirección de la VPN.
+- Al iniciar, y en `bash estado.sh`, verás cada dirección con su etiqueta:
+  `wlan0` (Wi-Fi/LAN) y `tun0`/`wg0` **`(VPN)`**.
+- Si el PC **no** está dentro de esa VPN, usa la dirección de la Wi-Fi. Si el
+  PC **sí** está dentro (por ejemplo, ambos conectados a la misma VPN o al
+  punto de acceso del teléfono), usa la dirección `(VPN)`.
+- Un modelo gratuito puede dejar de estar disponible si la VPN cambia de país:
+  elige **Big Pickle** en el selector (ver más abajo).
+
+### VPN en el PC (cliente)
+
+- Si la VPN del PC es de **túnel completo**, puede enviar también el tráfico a
+  la red local y el PC dejará de ver al teléfono. Activa el **acceso a la red
+  local** / **split tunneling** en la VPN o apágala mientras usas el conector.
+- La página abierta en `http://127.0.0.1:4096` (el túnel del lanzador) no se
+  ve afectada por la VPN, pero el túnel necesita llegar al teléfono por la
+  Wi-Fi.
+- Si la VPN del PC y la del teléfono son la misma red, pasa la IP de la VPN:
+  `Conectar-PC.bat -Ip 10.0.0.5`.
+
+### Comprobar todo
+
+En el teléfono:
+
+```
+bash probar-vpn.sh
+```
+
+Prueba el conector en local, cada dirección (Wi-Fi y VPN), la salida a GitHub,
+la sesión de `gh` y los repositorios de los proyectos. Al final indica qué
+revisar si algo falla.
 
 ---
 
@@ -233,8 +285,9 @@ para escribir la IP nueva.
   Desactívalo.
 - AntiGem debe seguir abierto y el conector iniciado (`bash estado.sh`).
 - Comprueba la IP actual con `bash estado.sh`; si cambió, actualízala.
-- Si el teléfono usa una **VPN**, puede bloquear la red local. Desactívala
-  mientras uses el conector. El conector prioriza la interfaz `wlan0`.
+- Si hay **VPN**, mira la sección [Con VPN](#6-con-vpn): el teléfono y el PC
+  deben poder verse (misma Wi-Fi o misma VPN), y la VPN del PC no debe
+  bloquear la red local.
 - El firewall del PC normalmente no molesta (el PC solo hace conexiones
   salientes). Si hace falta, permite Chrome/Edge y PowerShell en redes
   privadas.
@@ -269,7 +322,8 @@ con el que empiezan todas las sesiones nuevas, edita `"modelo"` en
 
 - Comprueba en el teléfono que `gh auth status` funciona. Si no, ejecuta
   `gh auth login`.
-- Si el nombre está ocupado, el conector prueba `antigem-<nombre>-2`, `-3`, etc.
+- Si el nombre está ocupado, el conector prueba `<nombre>-2`, `<nombre>-3`,
+  etc., sin cambiar el nombre base.
 - Si ya había un `.git` con otro remoto, se respeta ese remoto en vez de crear
   otro repositorio.
 - Si la carpeta ya tenía commits locales (por un intento anterior), pulsa otra
@@ -310,13 +364,14 @@ PowerShell**.
 | `ui/` | Interfaz de escritorio (HTML, CSS y JavaScript). |
 | `iniciar.sh` | Arranca el conector en segundo plano. |
 | `estado.sh` | Muestra IP, puerto, clave, salud, carpetas y repositorios. |
+| `probar-vpn.sh` | Comprueba el conector con o sin VPN (direcciones, GitHub, repos). |
 | `detener.sh` | Apaga el conector. |
 | `config.json` | Se crea solo: puerto, clave, carpetas, repos, `proyectosRaiz` y `modelo`. **No compartir.** |
 | `pc-windows/Conectar-PC.bat` | Lanzador para Windows. |
 | `pc-windows/Conectar-PC.ps1` | Comprueba el teléfono y arranca el túnel local. |
 | `pc-windows/Tunel-PC.ps1` | Túnel TCP `127.0.0.1` → teléfono (sin instalar nada). |
 | `pc-windows/Desconectar-PC.bat` | Cierra el túnel local. |
-| `pc-windows/telefono.txt` | IP guardada (se crea en el PC). |
+| `pc-windows/telefono.txt` | IP(s) guardadas (se crea en el PC; acepta varias). |
 | `pc-windows/puerto.txt` | Puerto guardado (se crea en el PC). |
 
 ---

@@ -459,7 +459,8 @@ async function crearProyectoNuevo(e) {
     try {
       const repo = await apiJson("/__api/repo", { accion: "crear", nombre });
       if (repo.repo && repo.repo.url) {
-        toast(`Repositorio listo: ${repo.repo.nombre}`, "");
+        const repoNombre = repo.repo.url.split("/").filter(Boolean).pop();
+        toast(`Repositorio listo: ${repoNombre}`, "");
       }
     } catch (err) {
       toast(`El proyecto se creó, pero el repositorio falló: ${err.message}`, "aviso");
@@ -1291,7 +1292,7 @@ function renderRepo() {
         ${avisoGit}
         <div class="datos">
           <div class="dato"><div class="etiqueta-dato">Carpeta</div><div class="valor mono">${esc(r.carpeta)}</div></div>
-          <div class="dato"><div class="etiqueta-dato">Nombre del repo</div><div class="valor mono">antigem-${esc(slugLocal(r.carpeta))}</div></div>
+          <div class="dato"><div class="etiqueta-dato">Nombre del repo</div><div class="valor mono">${esc(nombreRepoLocal(r.carpeta))}</div></div>
         </div>
         <div class="botones-fila">
           <button class="btn primario" id="btn-crear-repo">Crear repositorio público</button>
@@ -1312,7 +1313,7 @@ function renderRepo() {
     <div class="panel-caja">
       <div class="datos">
         <div class="dato"><div class="etiqueta-dato">Repositorio</div>
-          <div class="valor"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.nombre || "GitHub")}</a></div></div>
+          <div class="valor"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(String(r.url || "").split("/").filter(Boolean).pop() || r.nombre || "GitHub")}</a></div></div>
         <div class="dato"><div class="etiqueta-dato">Rama</div><div class="valor mono">${esc(r.rama || "main")}</div></div>
         <div class="dato"><div class="etiqueta-dato">Cambios pendientes</div><div class="valor">${r.cambios || 0}</div></div>
         <div class="dato"><div class="etiqueta-dato">Cuenta</div><div class="valor">${esc(usuario || "—")}</div></div>
@@ -1354,12 +1355,20 @@ function renderRepo() {
   };
 }
 
-function slugLocal(ruta) {
-  return String(ruta || "")
-    .split("/").filter(Boolean).pop()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "")
-    .slice(0, 40) || "proyecto";
+function nombreRepoLocal(ruta) {
+  // Igual que el servidor: el nombre del proyecto, sin prefijos.
+  const base = String(ruta || "").split("/").filter(Boolean).pop() || "proyecto";
+  const limpio = base
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[-.]+/, "")
+    .slice(0, 90)
+    .replace(/[-.]+$/, "");
+  return limpio || "proyecto";
 }
 
 async function crearRepositorio() {
@@ -1852,6 +1861,14 @@ function mostrarAyuda() {
         <div class="dato"><div class="etiqueta-dato">PC</div><div class="valor">Vincula una carpeta de Windows (Chrome/Edge en localhost).</div></div>
       </div>
       <p class="mini">Clic derecho en una sesión para renombrarla.</p>
+      <div class="aviso-caja info">
+        <b>VPN:</b> funciona con una VPN en el teléfono o en el PC. La pantalla de
+        inicio del conector y <code>bash estado.sh</code> muestran la dirección de la
+        VPN además de la Wi-Fi; usa la que corresponda. Si la VPN está solo en el PC,
+        permite el acceso a la red local (split tunneling) o apágala mientras usas el
+        conector. Si está en el teléfono, el PC no necesita nada cuando usa la misma
+        Wi-Fi.
+      </div>
       <div class="modal-acciones">
         <button class="btn primario" id="modal-cerrar">Entendido</button>
       </div>
