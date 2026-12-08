@@ -134,13 +134,16 @@ if [ -n "$ERROR" ]; then
   echo "  RESULTADO: el modelo NO funciona."
   if printf '%s' "$ERROR" | grep -qi "not available in your country"; then
     echo ""
-    echo "  Es la restriccion por pais: el proveedor mira la IP del TELEFONO,"
-    echo "  no la del dispositivo que abre la pagina. Sin VPN en el telefono"
-    echo "  no hay forma de saltarla desde el otro dispositivo."
+    echo "  Es la restriccion por pais: el proveedor mira la IP con la que sale"
+    echo "  OpenCode. Hay dos arreglos:"
     echo ""
-    echo "  Arreglo: enciende la VPN del telefono y deja la red local fuera de"
-    echo "  ella (Ajustes -> Avanzado -> Opciones de bajo nivel:"
-    echo "  \"Incluir puerta de enlace Wi-Fi en rutas VPN\" desactivado)."
+    echo "  1) VPN en el telefono, con la red local fuera de ella"
+    echo "     (Ajustes -> Avanzado -> Opciones de bajo nivel:"
+    echo "     \"Incluir puerta de enlace Wi-Fi en rutas VPN\" desactivado)."
+    echo ""
+    echo "  2) Modelos por la VPN del PC (telefono sin VPN):"
+    echo "       bash usar-proxy.sh IP-DEL-PC 8888"
+    echo "     y reinicia AntiGem una vez. Comprueba con: bash probar-proxy.sh"
   fi
   echo "$LINEA"
   exit 2
