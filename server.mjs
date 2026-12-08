@@ -8,6 +8,7 @@
  * - Descubre solo el puerto y la contrasena del OpenCode activo (via /proc).
  * - Escucha en 0.0.0.0 (toda la red local).
  * - Pide una clave propia antes de dejar entrar.
+ * - Pregunta en que carpeta del telefono se van a crear los archivos.
  * - Reenvia HTTP y WebSocket al OpenCode real, anadiendo su autenticacion.
  */
 
@@ -22,8 +23,10 @@ import { fileURLToPath } from "node:url";
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_PATH = path.join(DIR, "config.json");
 const COOKIE_NAME = "antigem_pc";
+const DIR_COOKIE = "antigem_dir";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 dias
 const COOKIE_VALUE = "sesion-lan";
+const MAX_CARPETAS = 10;
 
 // ---------------------------------------------------------------------------
 // Configuracion
@@ -37,6 +40,14 @@ function nuevaClave(largo = 8) {
     out += KEY_ALPHABET[crypto.randomInt(0, KEY_ALPHABET.length)];
   }
   return out;
+}
+
+function carpetaExiste(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function cargarConfig() {
@@ -68,6 +79,27 @@ function cargarConfig() {
     cambios = true;
   }
 
+  // Carpetas recordadas para elegir donde se crean los archivos.
+  if (!Array.isArray(cfg.carpetas)) {
+    cfg.carpetas = [];
+    cambios = true;
+  }
+  const limpias = cfg.carpetas.filter(
+    (c) => typeof c === "string" && c.startsWith("/") && carpetaExiste(c),
+  );
+  if (limpias.length !== cfg.carpetas.length) cambios = true;
+  cfg.carpetas = [...new Set(limpias)].slice(0, MAX_CARPETAS);
+
+  if (cfg.carpetas.length === 0) {
+    for (const c of [
+      "/storage/emulated/0/Download/AntiGem",
+      "/storage/emulated/0/Download",
+    ]) {
+      if (carpetaExiste(c)) cfg.carpetas.push(c);
+    }
+    cambios = true;
+  }
+
   if (cambios) {
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n", "utf8");
   }
@@ -78,30 +110,76 @@ const config = cargarConfig();
 const CLAVE = config.clave;
 const PUERTO = config.puerto;
 
+function guardarConfig() {
+  try {
+    fs.writeFileSync(
+      CONFIG_PATH,
+      JSON.stringify(config, null, 2) + "\n",
+      "utf8",
+    );
+  } catch (err) {
+    console.error("No se pudo guardar config.json:", err.message);
+  }
+}
+
+function recordarCarpeta(p) {
+  const lista = config.carpetas.filter((c) => c !== p);
+  lista.unshift(p);
+  config.carpetas = lista.slice(0, MAX_CARPETAS);
+  guardarConfig();
+}
+
 // Cookie = HMAC de la clave. Si se cambia la clave, las sesiones caducan.
 const COOKIE_FIRMA = crypto
   .createHmac("sha256", CLAVE)
   .update(COOKIE_VALUE)
   .digest("hex");
 
-function cookieValida(req) {
+function leerCookie(req, nombre) {
   const raw = req.headers.cookie || "";
   for (const parte of raw.split(";")) {
     const i = parte.indexOf("=");
     if (i < 0) continue;
-    if (parte.slice(0, i).trim() !== COOKIE_NAME) continue;
-    const valor = parte.slice(i + 1).trim();
-    const a = Buffer.from(valor);
-    const b = Buffer.from(COOKIE_FIRMA);
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
+    if (parte.slice(0, i).trim() !== nombre) continue;
+    return parte.slice(i + 1).trim();
   }
-  return false;
+  return null;
+}
+
+function cookieValida(req) {
+  const valor = leerCookie(req, COOKIE_NAME);
+  if (!valor) return false;
+  const a = Buffer.from(valor);
+  const b = Buffer.from(COOKIE_FIRMA);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function crearCookie(req) {
   // Si la pagina se abrio por HTTPS (no es el caso normal) no se puede marcar
   // Secure aqui porque el conector habla HTTP en la LAN.
   return `${COOKIE_NAME}=${COOKIE_FIRMA}; Path=/; Max-Age=${COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax`;
+}
+
+function codificarCarpeta(p) {
+  return Buffer.from(p, "utf8").toString("base64url");
+}
+
+function decodificarCarpeta(valor) {
+  try {
+    return Buffer.from(valor, "base64url").toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+function crearCookieCarpeta(p) {
+  // Sin Max-Age: es una cookie de sesion. Al cerrar el navegador se olvida y
+  // la proxima vez vuelve a preguntar en que carpeta crear los archivos.
+  return `${DIR_COOKIE}=${codificarCarpeta(p)}; Path=/; HttpOnly; SameSite=Lax`;
+}
+
+function borrarCookieCarpeta() {
+  return `${DIR_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
 }
 
 // ---------------------------------------------------------------------------
@@ -206,11 +284,213 @@ function credenciales(target) {
   );
 }
 
+/**
+ * Peticion interna al OpenCode del telefono (no pasa por el navegador).
+ * Sirve para registrar la carpeta elegida como proyecto antes de abrir la UI.
+ */
+function peticionInterna(metodo, ruta, cuerpo) {
+  const target = objetivoActual();
+  if (!target) return Promise.reject(new Error("OpenCode no disponible"));
+
+  return new Promise((resolve, reject) => {
+    const datos = cuerpo ? Buffer.from(JSON.stringify(cuerpo), "utf8") : null;
+    const solicitud = http.request(
+      {
+        host: "127.0.0.1",
+        port: target.puerto,
+        method: metodo,
+        path: ruta,
+        headers: {
+          authorization: credenciales(target),
+          "content-type": "application/json",
+          ...(datos ? { "content-length": datos.length } : {}),
+        },
+        timeout: 2000,
+      },
+      (respuesta) => {
+        let texto = "";
+        respuesta.setEncoding("utf8");
+        respuesta.on("data", (t) => (texto += t));
+        respuesta.on("end", () =>
+          resolve({ status: respuesta.statusCode || 0, texto }),
+        );
+      },
+    );
+    solicitud.on("timeout", () =>
+      solicitud.destroy(new Error("OpenCode no respondio a tiempo")),
+    );
+    solicitud.on("error", reject);
+    solicitud.end(datos || undefined);
+  });
+}
+
+/**
+ * Crea y borra una sesion minima para que la carpeta quede registrada como
+ * proyecto y aparezca en la pantalla de inicio de OpenCode.
+ */
+async function registrarProyecto(carpeta) {
+  try {
+    const creada = await peticionInterna("POST", "/api/session", {
+      title: "Espacio de trabajo (PC)",
+      location: { directory: carpeta },
+    });
+    if (creada.status < 200 || creada.status >= 300) return;
+    const datos = JSON.parse(creada.texto);
+    const id = datos && datos.data && datos.data.id;
+    if (!id) return;
+    await peticionInterna(
+      "DELETE",
+      `/api/session/${encodeURIComponent(id)}`,
+    );
+  } catch (err) {
+    console.error("No se pudo registrar la carpeta:", err.message);
+  }
+}
+
 // ---------------------------------------------------------------------------
-// Paginas propias (login y errores) - todo incrustado, sin internet
+// Carpetas de trabajo (donde se crean los archivos)
 // ---------------------------------------------------------------------------
 
-function paginaBase(titulo, contenido) {
+function raicesPermitidas() {
+  const lista = [
+    "/storage/emulated/0",
+    os.homedir(),
+    process.env.TMPDIR || "/data/user/0/ai.antigem/files/usr/tmp",
+  ];
+  const reales = [];
+  for (const r of lista) {
+    try {
+      reales.push(fs.realpathSync(r));
+    } catch {
+      // Si la raiz no existe en este telefono, se ignora.
+    }
+  }
+  return [...new Set(reales)];
+}
+
+function dentroDeRaiz(real) {
+  return raicesPermitidas().some(
+    (r) => real === r || real.startsWith(r + path.sep),
+  );
+}
+
+/** Devuelve la ruta real si existe, es una carpeta permitida y se puede leer. */
+function rutaExistente(p) {
+  if (typeof p !== "string" || !p.startsWith("/")) return null;
+  let real;
+  try {
+    real = fs.realpathSync(p);
+  } catch {
+    return null;
+  }
+  if (!dentroDeRaiz(real)) return null;
+  try {
+    if (!fs.statSync(real).isDirectory()) return null;
+    fs.accessSync(real, fs.constants.R_OK);
+  } catch {
+    return null;
+  }
+  return real;
+}
+
+/** Como rutaExistente, pero ademas exige permiso de escritura. */
+function rutaUsable(p) {
+  const real = rutaExistente(p);
+  if (!real) return null;
+  try {
+    fs.accessSync(real, fs.constants.W_OK);
+  } catch {
+    return null;
+  }
+  return real;
+}
+
+function carpetaDeCookie(req) {
+  const valor = leerCookie(req, DIR_COOKIE);
+  if (!valor) return null;
+  return rutaUsable(decodificarCarpeta(valor));
+}
+
+function raizDe(p) {
+  const raices = raicesPermitidas()
+    .filter((r) => p === r || p.startsWith(r + path.sep))
+    .sort((a, b) => b.length - a.length);
+  return raices[0] || p;
+}
+
+function nombreRaiz(raiz) {
+  if (raiz === os.homedir()) return "Inicio del telefono";
+  if (raiz === "/storage/emulated/0") return "Almacenamiento del telefono";
+  if (raiz.startsWith("/data/user/")) return "Datos de AntiGem";
+  return raiz;
+}
+
+function navegar(p) {
+  for (const c of [
+    p,
+    config.carpetas[0],
+    "/storage/emulated/0/Download/AntiGem",
+    "/storage/emulated/0/Download",
+    "/storage/emulated/0",
+    os.homedir(),
+  ]) {
+    const real = rutaExistente(c);
+    if (real) return real;
+  }
+  return os.homedir();
+}
+
+function subcarpetas(p) {
+  let entradas = [];
+  try {
+    entradas = fs.readdirSync(p, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entradas
+    .filter((e) => e.isDirectory() && !e.name.startsWith("."))
+    .map((e) => e.name)
+    .sort((a, b) => a.localeCompare(b, "es"))
+    .slice(0, 400);
+}
+
+function crearCarpeta(padre, nombre) {
+  const base = rutaUsable(padre);
+  if (!base) throw new Error("La carpeta base no es valida.");
+
+  const limpio = String(nombre || "")
+    .trim()
+    .replace(/[\/\\]/g, "")
+    .replace(/^[\s.]+/, "")
+    .replace(/[\s.]+$/, "");
+  if (!limpio) throw new Error("Escribe un nombre para la carpeta.");
+  if (limpio === "." || limpio === "..") {
+    throw new Error("Ese nombre no es valido.");
+  }
+  if (limpio.length > 80) throw new Error("El nombre es demasiado largo.");
+
+  const destino = path.join(base, limpio);
+  fs.mkdirSync(destino, { recursive: true });
+  const real = rutaUsable(destino);
+  if (!real) throw new Error("No se pudo usar esa carpeta.");
+  return real;
+}
+
+// ---------------------------------------------------------------------------
+// Paginas propias (login, trabajo y errores) - todo incrustado, sin internet
+// ---------------------------------------------------------------------------
+
+function txt(s) {
+  return String(s).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+}
+
+function paginaBase(titulo, contenido, ancho = 430) {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -226,7 +506,7 @@ function paginaBase(titulo, contenido) {
     background: #0f172a; color: #e2e8f0; padding: 24px;
   }
   .tarjeta {
-    width: 100%; max-width: 430px; background: #1e293b;
+    width: 100%; max-width: ${ancho}px; background: #1e293b;
     border: 1px solid #334155; border-radius: 18px; padding: 28px;
     box-shadow: 0 24px 60px rgba(0,0,0,.45);
   }
@@ -249,9 +529,38 @@ function paginaBase(titulo, contenido) {
     margin-top: 16px; padding: 12px 14px; border-radius: 10px; font-size: 14px;
     background: #7f1d1d; color: #fecaca; border: 1px solid #991b1b;
   }
+  .aviso {
+    margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; font-size: 13px;
+    line-height: 1.5; background: #083344; color: #a5f3fc; border: 1px solid #155e75;
+  }
   .pie { margin-top: 20px; font-size: 12px; color: #64748b; line-height: 1.5; }
   code { background: #0f172a; padding: 2px 6px; border-radius: 6px; color: #7dd3fc; }
   a { color: #7dd3fc; }
+
+  .rutas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; font-size: 13px; }
+  .rutas a {
+    color: #7dd3fc; text-decoration: none; background: #0f172a;
+    padding: 5px 9px; border-radius: 8px; border: 1px solid #334155;
+  }
+  .rutas a:hover { border-color: #38bdf8; }
+  .rutas .actual { color: #f8fafc; background: #0c4a6e; border-color: #0ea5e9; }
+  .lista { display: flex; flex-direction: column; gap: 6px; max-height: 290px; overflow: auto; margin: 10px 0 18px; }
+  .fila {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    text-decoration: none; color: #e2e8f0; background: #0f172a;
+    border: 1px solid #334155; border-radius: 10px; padding: 10px 12px;
+    font: inherit; font-size: 14px; cursor: pointer;
+  }
+  .fila:hover { border-color: #38bdf8; }
+  .fila .icono { font-size: 16px; }
+  .fila .nombre { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fila .detalle { margin-left: auto; color: #64748b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+  .fila .flecha { margin-left: auto; color: #64748b; font-size: 20px; line-height: 1; }
+  .seccion { margin: 22px 0 8px; font-size: 13px; font-weight: 700; color: #cbd5e1; letter-spacing: .04em; text-transform: uppercase; }
+  .crear { display: flex; gap: 8px; margin-top: 6px; }
+  .crear input { flex: 1; padding: 12px; font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 500; }
+  .crear button { width: auto; margin: 0; padding: 12px 16px; white-space: nowrap; font-size: 14px; }
+  .suave { color: #64748b; font-size: 13px; margin: 0; }
 </style>
 </head>
 <body>
@@ -269,8 +578,9 @@ function paginaLogin(error = "", destino = "/") {
     `<h1>Entrar a OpenCode</h1>
      <p>Escribe la clave que muestra la terminal del telefono al iniciar el conector.
      Si no la ves, en el telefono ejecuta <code>bash estado.sh</code>.</p>
+     <p class="suave">Despues eliges en que carpeta del telefono se crearan los archivos.</p>
      <form method="post" action="/__login">
-       <input type="hidden" name="destino" value="${destino.replace(/"/g, "&quot;")}">
+       <input type="hidden" name="destino" value="${txt(destino).replace(/"/g, "&quot;")}">
        <label for="clave">Clave de acceso</label>
        <input id="clave" name="clave" autocomplete="off" autocapitalize="characters"
               spellcheck="false" autofocus required maxlength="32"
@@ -288,6 +598,95 @@ function paginaError(titulo, detalle) {
      <p>${detalle}</p>
      <p class="pie">Si el problema sigue, en el telefono ejecuta
      <code>bash estado.sh</code> o vuelve a iniciar con <code>bash iniciar.sh</code>.</p>`,
+  );
+}
+
+function formatoLibre(p) {
+  try {
+    const s = fs.statfsSync(p);
+    const bytes = s.bavail * s.bsize;
+    if (!Number.isFinite(bytes) || bytes <= 0) return "";
+    const gb = bytes / 1024 / 1024 / 1024;
+    return gb >= 1 ? `${gb.toFixed(1)} GB libres` : `${Math.round(bytes / 1024 / 1024)} MB libres`;
+  } catch {
+    return "";
+  }
+}
+
+function paginaTrabajo(actual, mensaje = "") {
+  const p = navegar(actual);
+  const raiz = raizDe(p);
+  const nivel = p.slice(raiz.length).split("/").filter(Boolean);
+  const hijos = subcarpetas(p);
+  const libre = formatoLibre(p);
+
+  let acumulado = raiz;
+  const migas = [
+    `<a href="/__work?p=${encodeURIComponent(raiz)}">${txt(nombreRaiz(raiz))}</a>`,
+  ];
+  for (const parte of nivel) {
+    acumulado += path.sep + parte;
+    const esActual = acumulado === p;
+    migas.push(
+      `<a class="${esActual ? "actual" : ""}" href="/__work?p=${encodeURIComponent(acumulado)}">${txt(parte)}</a>`,
+    );
+  }
+
+  const guardadas = config.carpetas
+    .filter((c) => carpetaExiste(c))
+    .map(
+      (c) => `<form method="post" action="/__work">
+        <input type="hidden" name="accion" value="usar">
+        <input type="hidden" name="dir" value="${txt(c)}">
+        <button class="fila" type="submit">
+          <span class="icono">&#128193;</span>
+          <span class="nombre">${txt(path.basename(c) || c)}</span>
+          <span class="detalle">${txt(c)}</span>
+        </button>
+      </form>`,
+    )
+    .join("");
+
+  const filas = hijos.length
+    ? hijos
+        .map((nombre) => {
+          const ruta = path.join(p, nombre);
+          return `<a class="fila" href="/__work?p=${encodeURIComponent(ruta)}">
+            <span class="icono">&#128193;</span>
+            <span class="nombre">${txt(nombre)}</span>
+            <span class="flecha">&rsaquo;</span>
+          </a>`;
+        })
+        .join("")
+    : `<p class="suave">No hay subcarpetas aqui.</p>`;
+
+  return paginaBase(
+    "Carpeta de trabajo - AntiGem PC Connector",
+    `<h1>Donde se crean los archivos</h1>
+     <p>Elige la carpeta del telefono que usara el agente en esta sesion de trabajo.
+     Se vuelve a preguntar cada vez que entras desde el PC.</p>
+     ${mensaje ? `<div class="error">${txt(mensaje)}</div>` : ""}
+     ${guardadas ? `<div class="seccion">Carpetas recientes</div><div class="lista">${guardadas}</div>` : ""}
+     <div class="seccion">Explorar el telefono</div>
+     <div class="rutas">${migas.join("")}</div>
+     <form method="post" action="/__work">
+       <input type="hidden" name="accion" value="usar">
+       <input type="hidden" name="dir" value="${txt(p)}">
+       <button type="submit">Usar esta carpeta</button>
+     </form>
+     <p class="suave" style="margin-top:8px">${txt(p)}${libre ? ` &middot; ${libre}` : ""}</p>
+     <div class="lista">${filas}</div>
+     <div class="seccion">Nueva carpeta aqui</div>
+     <form method="post" action="/__work" class="crear">
+       <input type="hidden" name="accion" value="crear">
+       <input type="hidden" name="padre" value="${txt(p)}">
+       <input name="nombre" placeholder="nombre de la carpeta" maxlength="80"
+              autocomplete="off" required>
+       <button type="submit">Crear y usar</button>
+     </form>
+     <div class="aviso">Los archivos se guardan en el telefono. Desde el PC los ves y
+     editas a traves de OpenCode, como si estuvieras en la app.</div>`,
+    720,
   );
 }
 
@@ -333,6 +732,24 @@ function leerCuerpo(req, limite = 8192) {
       datos += trozo;
     });
     req.on("end", () => resolve(datos));
+    req.on("error", reject);
+  });
+}
+
+function leerCuerpoBinario(req, limite = 4 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const trozos = [];
+    let tam = 0;
+    req.on("data", (trozo) => {
+      tam += trozo.length;
+      if (tam > limite) {
+        reject(new Error("Cuerpo demasiado grande"));
+        req.destroy();
+        return;
+      }
+      trozos.push(trozo);
+    });
+    req.on("end", () => resolve(Buffer.concat(trozos)));
     req.on("error", reject);
   });
 }
@@ -393,6 +810,77 @@ async function manejarLogin(req, res) {
 }
 
 // ---------------------------------------------------------------------------
+// Elegir carpeta de trabajo
+// ---------------------------------------------------------------------------
+
+async function manejarTrabajo(req, res, url) {
+  if (req.method === "GET" || req.method === "HEAD") {
+    const p = url.searchParams.get("p") || "";
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-frame-options": "DENY",
+    });
+    res.end(req.method === "HEAD" ? "" : paginaTrabajo(p));
+    return;
+  }
+
+  if (req.method !== "POST") {
+    res.writeHead(405, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Metodo no permitido");
+    return;
+  }
+
+  let cuerpo = "";
+  try {
+    cuerpo = await leerCuerpo(req, 16384);
+  } catch {
+    res.writeHead(413, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Solicitud demasiado grande");
+    return;
+  }
+
+  const params = new URLSearchParams(cuerpo);
+  const accion = params.get("accion") || "usar";
+
+  let elegida = null;
+  let error = "";
+  let volver = params.get("padre") || params.get("dir") || "";
+
+  if (accion === "crear") {
+    try {
+      elegida = crearCarpeta(
+        params.get("padre") || "",
+        params.get("nombre") || "",
+      );
+      volver = elegida;
+    } catch (err) {
+      error = err.message;
+    }
+  } else {
+    elegida = rutaUsable(params.get("dir") || "");
+    if (!elegida) error = "Esa carpeta no se puede usar. Elige otra.";
+  }
+
+  if (!elegida || error) {
+    res.writeHead(400, { "content-type": "text/html; charset=utf-8" });
+    res.end(paginaTrabajo(volver, error || "Elige una carpeta valida."));
+    return;
+  }
+
+  recordarCarpeta(elegida);
+  await registrarProyecto(elegida);
+  console.log(`Carpeta de trabajo del PC: ${elegida}`);
+
+  res.writeHead(303, {
+    "set-cookie": crearCookieCarpeta(elegida),
+    location: "/",
+    "cache-control": "no-store",
+  });
+  res.end();
+}
+
+// ---------------------------------------------------------------------------
 // Proxy
 // ---------------------------------------------------------------------------
 
@@ -445,8 +933,57 @@ const POLYFILL_JS = `(function () {
   }
 })();`;
 
-function inyectarCompatibilidad(html) {
-  const etiqueta = '<script src="/__polyfill.js?v=4"></script>';
+/**
+ * Barra flotante con la carpeta elegida y un enlace para cambiarla.
+ * Va como archivo aparte por la politica CSP de OpenCode.
+ */
+const BARRA_JS = `(function () {
+  var s = document.currentScript;
+  var dir = "";
+  try {
+    var d = new URL(s.src).searchParams.get("d") || "";
+    if (d) {
+      var b = d.replace(/-/g, "+").replace(/_/g, "/");
+      while (b.length % 4) b += "=";
+      var bin = atob(b);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      dir = new TextDecoder().decode(bytes);
+    }
+  } catch (e) {}
+  function crear() {
+    if (!document.body || document.getElementById("ag-ws")) return;
+    var nombre = dir.split("/").filter(Boolean).pop() || "carpeta";
+    var a = document.createElement("a");
+    a.id = "ag-ws";
+    a.href = "/__work";
+    a.textContent = "\\ud83d\\udcc1 " + nombre + " \\u00b7 cambiar";
+    a.title = "Carpeta de trabajo: " + dir;
+    var est = {
+      position: "fixed", left: "12px", bottom: "12px", zIndex: "2147483646",
+      font: "600 12px/1.2 system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+      background: "rgba(15,23,42,.92)", color: "#e2e8f0",
+      border: "1px solid #334155", borderRadius: "999px",
+      padding: "8px 14px", textDecoration: "none",
+      boxShadow: "0 8px 24px rgba(0,0,0,.35)",
+      maxWidth: "60vw", overflow: "hidden", textOverflow: "ellipsis",
+      whiteSpace: "nowrap"
+    };
+    for (var k in est) a.style[k] = est[k];
+    document.body.appendChild(a);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", crear);
+  } else {
+    crear();
+  }
+})();`;
+
+function inyectarCompatibilidad(html, carpeta) {
+  let etiqueta = '<script src="/__polyfill.js?v=5"></script>';
+  if (carpeta) {
+    etiqueta += `<script src="/__bar.js?d=${codificarCarpeta(carpeta)}&v=1"></script>`;
+  }
   const apertura = html.search(/<head[^>]*>/i);
   if (apertura >= 0) {
     const fin = html.indexOf(">", apertura) + 1;
@@ -457,9 +994,35 @@ function inyectarCompatibilidad(html) {
   return etiqueta + html;
 }
 
+/** Fija la carpeta elegida en las consultas y cuerpos que acepta OpenCode. */
+function urlConCarpeta(urlBruta, carpeta) {
+  try {
+    const u = new URL(urlBruta, "http://localhost");
+    let cambio = false;
+
+    if (u.searchParams.has("directory")) {
+      u.searchParams.set("directory", carpeta);
+      cambio = true;
+    }
+    if (u.searchParams.has("location[directory]")) {
+      u.searchParams.set("location[directory]", carpeta);
+      cambio = true;
+    }
+    // La lista de sesiones sin filtro mostraria sesiones de otros proyectos.
+    if (u.pathname === "/api/session" && !u.searchParams.has("directory")) {
+      u.searchParams.set("directory", carpeta);
+      cambio = true;
+    }
+
+    return cambio ? u.pathname + u.search : urlBruta;
+  } catch {
+    return urlBruta;
+  }
+}
+
 const MAX_HTML = 8 * 1024 * 1024;
 
-function responderHtml(respuesta, res) {
+function responderHtml(respuesta, res, carpeta) {
   const partes = [];
   let total = 0;
   let pasado = false;
@@ -489,7 +1052,10 @@ function responderHtml(respuesta, res) {
   respuesta.on("end", () => {
     if (pasado) return;
     const html = Buffer.concat(partes).toString("utf8");
-    const salida = Buffer.from(inyectarCompatibilidad(html), "utf8");
+    const salida = Buffer.from(
+      inyectarCompatibilidad(html, carpeta),
+      "utf8",
+    );
     cabeceras["content-length"] = String(salida.length);
     res.writeHead(respuesta.statusCode || 200, cabeceras);
     res.end(salida);
@@ -516,26 +1082,69 @@ function errorOpenCode(res, detalle) {
   );
 }
 
-function reenviar(req, res, reintentar = true) {
+function esCrearSesion(req, ruta) {
+  return req.method === "POST" && /^\/api\/session\/?$/.test(ruta);
+}
+
+function esMoverSesion(req, ruta) {
+  return req.method === "POST" && /^\/api\/session\/[^/]+\/move\/?$/.test(ruta);
+}
+
+async function reenviar(req, res, carpeta, reintentar = true) {
   const target = objetivoActual();
   if (!target) {
     errorOpenCode(res, "");
     return;
   }
 
+  const ruta = new URL(req.url || "/", "http://localhost").pathname;
+  const destino = carpeta ? urlConCarpeta(req.url || "/", carpeta) : req.url;
   const headers = cabecerasHaciaOpenCode(req, target);
+
+  let cuerpo = null;
+  if (carpeta && (esCrearSesion(req, ruta) || esMoverSesion(req, ruta))) {
+    try {
+      cuerpo = await leerCuerpoBinario(req);
+    } catch {
+      res.writeHead(413, { "content-type": "text/plain; charset=utf-8" });
+      res.end("Solicitud demasiado grande");
+      return;
+    }
+
+    let datos = {};
+    try {
+      datos = cuerpo.length ? JSON.parse(cuerpo.toString("utf8")) : {};
+    } catch {
+      datos = null;
+    }
+
+    if (datos && typeof datos === "object" && !Array.isArray(datos)) {
+      if (esCrearSesion(req, ruta)) {
+        datos.location = { directory: carpeta };
+      } else {
+        datos.directory = carpeta;
+      }
+      cuerpo = Buffer.from(JSON.stringify(datos), "utf8");
+    }
+  }
+
+  if (cuerpo) {
+    headers["content-length"] = String(cuerpo.length);
+    delete headers["transfer-encoding"];
+  }
+
   const upstream = http.request(
     {
       host: "127.0.0.1",
       port: target.puerto,
       method: req.method,
-      path: req.url,
+      path: destino,
       headers,
     },
     (respuesta) => {
       const tipo = String(respuesta.headers["content-type"] || "");
       if (req.method !== "HEAD" && tipo.includes("text/html")) {
-        responderHtml(respuesta, res);
+        responderHtml(respuesta, res, carpeta);
         return;
       }
       res.writeHead(respuesta.statusCode || 502, respuesta.headers);
@@ -548,13 +1157,17 @@ function reenviar(req, res, reintentar = true) {
     invalidarObjetivo();
     if (reintentar) {
       // Puede que AntiGem haya reiniciado OpenCode con otro puerto.
-      setTimeout(() => reenviar(req, res, false), 250);
+      setTimeout(() => reenviar(req, res, carpeta, false), 250);
       return;
     }
     errorOpenCode(res, `(${err.code || err.message})`);
   });
 
-  req.pipe(upstream);
+  if (cuerpo) {
+    upstream.end(cuerpo);
+  } else {
+    req.pipe(upstream);
+  }
 }
 
 function reenviarWebSocket(req, socket, head) {
@@ -640,7 +1253,7 @@ const servidor = http.createServer(async (req, res) => {
       JSON.stringify({
         conector: true,
         opencode: Boolean(target),
-        version: 1,
+        version: 2,
       }),
     );
     return;
@@ -656,6 +1269,15 @@ const servidor = http.createServer(async (req, res) => {
     return;
   }
 
+  if (ruta === "/__bar.js") {
+    res.writeHead(200, {
+      "content-type": "application/javascript; charset=utf-8",
+      "cache-control": "public, max-age=86400",
+    });
+    res.end(BARRA_JS);
+    return;
+  }
+
   if (ruta === "/__login") {
     if (req.method === "POST") {
       await manejarLogin(req, res);
@@ -668,7 +1290,10 @@ const servidor = http.createServer(async (req, res) => {
 
   if (ruta === "/__logout") {
     res.writeHead(303, {
-      "set-cookie": `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`,
+      "set-cookie": [
+        `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`,
+        borrarCookieCarpeta(),
+      ],
       location: "/",
     });
     res.end();
@@ -692,7 +1317,46 @@ const servidor = http.createServer(async (req, res) => {
     return;
   }
 
-  reenviar(req, res);
+  // Preguntar la carpeta cada vez que el lanzador del PC abre el conector.
+  if (
+    ruta === "/" &&
+    url.searchParams.get("preguntar") === "1" &&
+    (req.method === "GET" || req.method === "HEAD")
+  ) {
+    res.writeHead(303, {
+      "set-cookie": borrarCookieCarpeta(),
+      location: "/__work",
+      "cache-control": "no-store",
+    });
+    res.end();
+    return;
+  }
+
+  if (ruta === "/__work") {
+    await manejarTrabajo(req, res, url);
+    return;
+  }
+
+  const carpeta = carpetaDeCookie(req);
+  const esDocumento =
+    (req.headers.accept || "").includes("text/html") ||
+    req.headers["sec-fetch-dest"] === "document";
+
+  // Sin carpeta elegida no se entra a la interfaz: primero se pregunta.
+  if (
+    !carpeta &&
+    esDocumento &&
+    (req.method === "GET" || req.method === "HEAD")
+  ) {
+    res.writeHead(303, {
+      location: "/__work",
+      "cache-control": "no-store",
+    });
+    res.end();
+    return;
+  }
+
+  reenviar(req, res, carpeta);
 });
 
 servidor.on("upgrade", (req, socket, head) => {
@@ -732,6 +1396,7 @@ servidor.listen(PUERTO, "0.0.0.0", () => {
   }
   console.log(`  Clave de acceso:  ${CLAVE}`);
   console.log("");
+  console.log("  Al entrar desde el PC se pregunta donde crear los archivos.");
   console.log("  Deja AntiGem abierto. Para apagar: bash detener.sh");
   console.log("==============================================");
   console.log("");

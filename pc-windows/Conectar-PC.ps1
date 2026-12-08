@@ -107,4 +107,7 @@ if (-not $ok) {
 }
 
 Write-Host "  Conexion correcta. Abriendo el navegador..." -ForegroundColor Green
-Start-Process $base
+Write-Host "  En el navegador se pregunta en que carpeta del telefono crear los archivos." -ForegroundColor Gray
+
+# preguntar=1 obliga a elegir la carpeta de trabajo en cada conexion.
+Start-Process "${base}?preguntar=1"

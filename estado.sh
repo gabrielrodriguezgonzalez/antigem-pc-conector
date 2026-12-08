@@ -55,6 +55,19 @@ echo "  Clave:    $CLAVE"
 echo "  Salud:    $SALUD"
 echo ""
 
+# Ultimas carpetas elegidas desde el PC (donde se crean los archivos).
+"$NODE" -e '
+  try {
+    const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const lista = Array.isArray(c.carpetas) ? c.carpetas : [];
+    if (lista.length) {
+      console.log("  Carpetas de trabajo (PC):");
+      for (const p of lista.slice(0, 5)) console.log("    - " + p);
+      console.log("");
+    }
+  } catch {}
+' "$CONFIG" 2>/dev/null
+
 # Mostrar las IP de la red local.
 "$NODE" -e '
   const os = require("os");
