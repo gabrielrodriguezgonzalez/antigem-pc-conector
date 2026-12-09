@@ -11,3 +11,7 @@ ocweb/
 ocweb2/
 ck.txt
 pf.js
+
+# Datos del PC
+pc-windows/ip-casa.txt
+pc-windows/proxy-vpn.pid

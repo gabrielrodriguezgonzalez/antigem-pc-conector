@@ -299,7 +299,7 @@ Para tener **las dos cosas a la vez** hay dos caminos:
    incluido para Windows (ver justo abajo). Es la única forma de que el teléfono
    siga sin VPN y los modelos salgan por el país del PC.
 
-### Modelos por la VPN del PC (Windows + PIA)
+### Modelos por la VPN del PC (Windows + PIA o AdGuard VPN)
 
 Así el teléfono queda **sin VPN** (la Wi-Fi funciona normal) y las peticiones a
 los modelos salen por la **VPN del PC**. El recorrido es:
@@ -308,35 +308,37 @@ los modelos salen por la **VPN del PC**. El recorrido es:
 PC (Chrome) --Wi-Fi--> Teléfono :4096 --> OpenCode --> relay 127.0.0.1:8898
                                                               |
                                                               v
-                                              PC :8888 (proxy) --> PIA --> proveedor
+                                          PC :8888 (proxy) --> VPN del PC --> proveedor
 ```
 
 El relay del teléfono intenta el PC y, si no está encendido, **sale directo**
 para no dejar al agente sin modelos.
 
+Sirve cualquier VPN de escritorio para Windows: **PIA**, **AdGuard VPN**, etc.
+Lo que no sirve es la **extensión del navegador**: solo protege al navegador, y
+el proxy es otro programa.
+
 #### En el PC (una vez)
 
-1. Conecta **PIA** y deja que funcione como siempre.
-2. **Tiene que ser la app de PIA para Windows**, no la extensión de Chrome. La
-   extensión solo protege al navegador: el proxy es otro programa y no pasa por
-   ella. Si en el PC solo usas la extensión, instala la app de PIA con la misma
-   cuenta.
-3. En PIA, activa el acceso a la red local: **Settings → Network → Allow LAN
-   traffic** (o el interruptor equivalente de tu versión). Sin eso, la VPN del
-   PC puede bloquear la entrada al puerto del proxy.
-4. El **Split Tunnel** tiene que estar **desactivado** (PIA → Settings → Split
-   Tunnel). Si está activado, PowerShell se queda fuera de la VPN y el proxy
-   sale por la IP de casa aunque el navegador salga por PIA; entonces los
-   modelos siguen geobloqueados.
-   - Opción rápida: abre **`Desactivar-SplitTunnel.bat`** como administrador.
-     Usa `piactl`, la herramienta que ya viene con PIA, y te confirma el cambio.
-     Con `-Estado` solo lo consulta y con `-Activar` lo vuelve a encender.
-   - A mano: PIA → Settings (engranaje) → Split Tunnel → desactivar.
-   - Si prefieres mantenerlo, añade **Windows PowerShell** a la lista de la VPN
-     (`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`).
-   Con **`Comprobar-PIA-Proxy.bat`** ves de una vez la IP directa del PC, la del
-   proxy, la ruta principal, si PIA está instalada y conectada y si el Split
-   Tunnel está activo.
+1. Instala y **conecta** la app de escritorio de la VPN (PIA o AdGuard VPN, con
+   tu cuenta).
+2. Comprueba que usa **modo VPN**, no modo SOCKS5:
+   - AdGuard VPN: **Settings → App settings → Advanced settings → Operating
+     mode → VPN**. En modo SOCKS5 solo enruta las apps que apuntan a su proxy
+     local, y el nuestro no lo hace.
+3. Deja la **red local accesible**:
+   - PIA: **Settings → Network → Allow LAN traffic**.
+   - AdGuard VPN: si el teléfono no llega al puerto 8888, añade la red de casa
+     en **Exclusions → Subnet exclusions** (`192.168.1.0/24`).
+4. Que la VPN **no excluya a Windows PowerShell** (ahí corre el proxy):
+   - PIA: **Split Tunnel desactivado** (Settings → Split Tunnel). Atajo:
+     abre **`Desactivar-SplitTunnel.bat`** como administrador; usa `piactl`, la
+     herramienta que ya trae PIA, y confirma el cambio. Con `-Estado` solo lo
+     consulta y con `-Activar` lo vuelve a encender. Si prefieres mantenerlo,
+     añade `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` a la
+     lista de la VPN.
+   - AdGuard VPN: **Exclusions → Apps** → que **no** esté Windows PowerShell, y
+     modo **general** (VPN para todas las apps), no "solo las de la lista".
 5. Copia la carpeta `pc-windows` (como en la sección del conector) y abre
    **`Iniciar-Proxy-VPN.bat`**. Si SmartScreen avisa, **Más información →
    Ejecutar de todas formas**. La ventana muestra algo así:
@@ -345,20 +347,35 @@ para no dejar al agente sin modelos.
    Proxy activo en el puerto 8888.
      Direccion:  http://192.168.1.100:8888
    Salida a Internet de este PC: 198.51.100.23
-     (debe ser la IP de la VPN; comprueba que PIA esta conectada)
+     (debe ser la IP de la VPN; comprueba que la VPN esta conectada)
    ```
 
-   Apunta la **dirección** y comprueba que la IP de salida **no** es la de tu
-   casa: esa es la IP de PIA.
-6. Firewall: si el `.bat` se abrió como administrador, crea la regla solo. Si
+   Apunta la **dirección**. Esa IP de salida tiene que ser **distinta** de la de
+   tu casa: es la de la VPN.
+6. Comprueba con **`Comprobar-PIA-Proxy.bat -IpCasa TU-IP-DE-CASA`**. La primera
+   vez guarda la IP de casa en `ip-casa.txt` y ya no hay que repetirla. Debe
+   decir `RESULTADO: OK. El proxy sale por la VPN.`
+7. Firewall: si el `.bat` se abrió como administrador, crea la regla solo. Si
    no, abre PowerShell como administrador una vez:
 
    ```powershell
    netsh advfirewall firewall add rule name="AntiGem Proxy VPN" dir=in action=allow protocol=TCP localport=8888 profile=private
    ```
 
+
 Deja esa ventana abierta mientras uses los modelos. Para pararlo, ciérrala o
 abre **`Detener-Proxy-VPN.bat`**.
+
+Notas sobre la VPN elegida:
+
+- **PIA** es de pago y deja elegir país (por ejemplo, uno donde el modelo esté
+  disponible). Suele ir bien con `Allow LAN traffic` activado.
+- **AdGuard VPN** también vale. Su plan gratuito da 3 GB al mes: sirve para
+  probar, pero el uso normal de modelos lo agota. En modo VPN enruta todo el
+  equipo, así que el proxy sale por él sin tocar nada más; solo hay que evitar
+  que excluya Windows PowerShell y que bloquee la entrada al puerto 8888.
+- En ambos casos, lo que decide es la **IP de salida del proxy**
+  (`Comprobar-PIA-Proxy.bat` y luego `bash probar-proxy.sh` en el teléfono).
 
 #### En el teléfono (una vez)
 
@@ -568,7 +585,7 @@ PowerShell**.
 | `pc-windows/Desconectar-PC.bat` | Cierra el túnel local. |
 | `pc-windows/Iniciar-Proxy-VPN.bat` | Arranca el proxy de modelos por la VPN (Windows). |
 | `pc-windows/Detener-Proxy-VPN.bat` | Para ese proxy. |
-| `pc-windows/Comprobar-PIA-Proxy.bat` | Dice si el proxy sale por PIA; muestra PIA, Split Tunnel y adaptadores. |
+| `pc-windows/Comprobar-PIA-Proxy.bat` | Dice si el proxy sale por la VPN (sirve con PIA, AdGuard, etc.). |
 | `pc-windows/Desactivar-SplitTunnel.bat` | Apaga (o enciende con `-Activar`) el Split Tunnel de PIA con `piactl`. |
 | `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro; no instala nada. |
 | `pc-windows/telefono.txt` | IP(s) guardadas (se crea en el PC; acepta varias). |
