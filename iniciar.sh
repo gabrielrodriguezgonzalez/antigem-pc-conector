@@ -8,6 +8,27 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 PIDFILE="$DIR/pc-conector.pid"
 LOGFILE="$DIR/pc-conector.log"
 
+# Evita dos arranques a la vez: el servidor MCP, el arranque de ~/.zprofile y
+# el terminal pueden pedirlo casi al mismo tiempo al abrir AntiGem.
+# Se usa una carpeta como cerrojo porque flock no funciona en la carpeta de
+# descargas de Android ("Function not implemented").
+LOCKDIR="$DIR/.iniciar.lock"
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+  LOCKPID=""
+  [ -f "$LOCKDIR/pid" ] && LOCKPID="$(cat "$LOCKDIR/pid" 2>/dev/null)"
+  if [ -n "$LOCKPID" ] && kill -0 "$LOCKPID" 2>/dev/null; then
+    echo "El conector ya se esta iniciando en otro proceso."
+    exit 0
+  fi
+  rm -rf "$LOCKDIR" 2>/dev/null || true
+  if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    echo "El conector ya se esta iniciando en otro proceso."
+    exit 0
+  fi
+fi
+echo $$ >"$LOCKDIR/pid"
+trap 'rm -rf "$LOCKDIR" 2>/dev/null || true' EXIT
+
 # Node de AntiGem; si ya esta en PATH se usa ese.
 NODE="$(command -v node 2>/dev/null || true)"
 if [ -z "$NODE" ]; then

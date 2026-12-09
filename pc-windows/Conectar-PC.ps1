@@ -73,6 +73,54 @@ function Leer-Salud([int]$p) {
     return $null
 }
 
+# El proxy VPN del PC es lo que hace que los modelos salgan por la VPN aunque
+# el telefono no tenga VPN. Se arranca desde aqui para no tener que abrir
+# Iniciar-Proxy-VPN.bat a mano: solo queda escribir la clave en el navegador.
+function Leer-Proxy([int]$p) {
+    try {
+        $r = Invoke-RestMethod -Uri "http://127.0.0.1:$p/__proxyinfo" -TimeoutSec 2 -UseBasicParsing
+        if ($r.ok -eq $true) { return $r }
+    } catch { }
+    return $null
+}
+
+function Asegurar-Proxy {
+    $proxyPuerto = 8888
+    $info = Leer-Proxy $proxyPuerto
+    if ($info) {
+        Write-Host "  Proxy VPN del PC: ya estaba activo en el puerto $proxyPuerto." -ForegroundColor Gray
+        return $true
+    }
+
+    $iniciarProxy = Join-Path $dir "Iniciar-Proxy-VPN.bat"
+    if (-not (Test-Path $iniciarProxy)) {
+        Write-Host "  No encuentro Iniciar-Proxy-VPN.bat junto a este lanzador." -ForegroundColor Yellow
+        return $false
+    }
+
+    Write-Host ""
+    Write-Host "  Arrancando el proxy VPN del PC..." -ForegroundColor Cyan
+    Write-Host "  Deja abierta la ventana 'AntiGem - Proxy VPN'." -ForegroundColor Gray
+    try {
+        Start-Process -FilePath $iniciarProxy -WorkingDirectory $dir | Out-Null
+    } catch {
+        Write-Host "  No se pudo arrancar el proxy: $($_.Exception.Message)" -ForegroundColor Yellow
+        return $false
+    }
+
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Milliseconds 500
+        $info = Leer-Proxy $proxyPuerto
+        if ($info) {
+            Write-Host "  Proxy VPN listo: puerto $proxyPuerto (salida $($info.salida))." -ForegroundColor Green
+            return $true
+        }
+    }
+
+    Write-Host "  El proxy no respondio todavia. Revisa la ventana 'AntiGem - Proxy VPN'." -ForegroundColor Yellow
+    return $false
+}
+
 Escribir-Titulo
 
 $puerto = 4096
@@ -306,8 +354,15 @@ Write-Host ""
 Write-Host "  Conexion correcta." -ForegroundColor Green
 Write-Host "  Direccion local: http://127.0.0.1:$local" -ForegroundColor Gray
 Write-Host ""
+
+# Un solo lanzador: telefono + proxy VPN del PC. Si el proxy ya estaba
+# abierto no se toca; si no, se abre su ventana ahora.
+[void](Asegurar-Proxy)
+
+Write-Host ""
 Write-Host "  Se abre el navegador y se pregunta en que carpeta del telefono trabajar." -ForegroundColor Gray
 Write-Host "  En la pestana 'PC' puedes vincular una carpeta real de Windows." -ForegroundColor Gray
+Write-Host "  Escribe la clave de acceso que muestra el telefono (bash estado.sh)." -ForegroundColor Gray
 Write-Host "  La conexion local sigue abierta aunque cierres esta ventana." -ForegroundColor DarkGray
 Write-Host "  Para cerrarla: Desconectar-PC.bat" -ForegroundColor DarkGray
 Write-Host ""

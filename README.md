@@ -42,8 +42,29 @@ una clave antes de dejar entrar y ofrece una interfaz propia con:
 
 ## 1. Iniciar en el teléfono
 
-Abre el terminal de AntiGem, entra en la carpeta del conector y ejecuta
-(si la guardaste en otro sitio, usa esa ruta):
+**Ya no hace falta abrir el terminal.** El conector se registra como servidor
+MCP (`antigem_pc_conector`) y AntiGem lo arranca solo al abrir la app. Ese
+servidor levanta el conector (`127.0.0.1:4096`) y el relay de modelos
+(`127.0.0.1:8898`) si no estaban, y además ofrece estas herramientas al agente:
+
+| Herramienta MCP | Para qué sirve |
+| --- | --- |
+| `conector_estado` | Estado del conector, del relay y del modo proxy. |
+| `conector_iniciar` / `conector_detener` | Arrancar o parar sin tocar el terminal. |
+| `probar_modelo` | Comprobar que el modelo responde. |
+| `usar_proxy` | Activar los modelos por la VPN del PC con `ip`, `puerto` y `clave`. |
+
+El registro está en `~/.antigem_bridge/opencode/mcp_servers.json`. Lo deja
+puesto `bash instalar-mcp.sh` (repetirlo solo actualiza la ruta si mueves la
+carpeta; `--estado` lo consulta y `--quitar` lo retira). Tras instalarlo, cierra
+AntiGem del todo y vuelve a abrirlo una vez.
+
+Como refuerzo, `bash autoarranque.sh` añade un bloque a `~/.zprofile` que
+arranca el conector al abrir AntiGem o cualquier terminal (y `--quitar` lo
+retira, `--estado` lo consulta). Normalmente no hay que ejecutarlo: el MCP ya
+lo hace.
+
+Si quieres arrancarlo a mano, sigue existiendo:
 
 ```bash
 cd "/storage/emulated/0/Download/AntiGem/PC conector"
@@ -77,8 +98,8 @@ Apunta la **IP** y la **clave**. Deja AntiGem abierto.
 | Ver estado / IP / clave / repos | `bash estado.sh` |
 | Detener | `bash detener.sh` |
 
-> Si reinicias el teléfono o cierras AntiGem, vuelve a ejecutar
-> `bash iniciar.sh`. El conector no arranca solo.
+> Si reinicias el teléfono o cierras AntiGem, al volver a abrir la app el
+> conector se inicia solo. No hace falta ejecutar nada.
 
 ---
 
@@ -91,6 +112,9 @@ Abre **`Conectar-PC.bat`** con doble clic.
 
 - La primera vez te pide la **IP del teléfono** y la guarda en `telefono.txt`.
 - Comprueba que el teléfono responde.
+- **Arranca solo `Iniciar-Proxy-VPN.bat`** si el proxy no estaba ya activo, y
+  espera a que responda en el puerto `8888`. Deja esa ventana abierta: es la
+  que saca los modelos por la VPN del PC.
 - Abre un **túnel local** en `127.0.0.1` y lanza el navegador en
   `http://127.0.0.1:4096/?preguntar=1`. Ese túnel es necesario para que Chrome
   permita elegir una carpeta real del PC (la API de archivos solo existe en
@@ -193,9 +217,10 @@ Reglas:
 
 ## 5. Uso diario
 
-1. En el teléfono: abre AntiGem y ejecuta `bash iniciar.sh` (si no está ya).
-2. En el PC: abre `Conectar-PC.bat`.
-3. Escribe la clave (la primera vez de cada 30 días).
+1. En el teléfono: abre AntiGem. El conector (MCP) se inicia solo.
+2. En el PC: abre `Conectar-PC.bat`. También arranca solo el proxy VPN si hacía
+   falta.
+3. Escribe la clave en el navegador (la primera vez de cada 30 días).
 4. Elige el proyecto y trabaja.
 
 Si el teléfono cambia de IP (por ejemplo, al reiniciar el router), ejecuta
@@ -340,8 +365,10 @@ el proxy es otro programa.
    - AdGuard VPN: **Exclusions → Apps** → que **no** esté Windows PowerShell, y
      modo **general** (VPN para todas las apps), no "solo las de la lista".
 5. Copia la carpeta `pc-windows` (como en la sección del conector) y abre
+   **`Conectar-PC.bat`**: arranca el proxy solo si no estaba, así que no hay
+   que abrir dos programas. Si quieres probar el proxy suelto, abre
    **`Iniciar-Proxy-VPN.bat`**. Si SmartScreen avisa, **Más información →
-   Ejecutar de todas formas**. La ventana muestra algo así:
+   Ejecutar de todas formas**. La ventana del proxy muestra algo así:
 
    ```
    Proxy activo en el puerto 8888.
@@ -408,12 +435,13 @@ cerrada, firewall o PIA bloqueando la LAN).
 
 #### Uso diario y apagado
 
-- Enciende primero el proxy del PC, luego usa el conector como siempre.
+- Abre primero `Conectar-PC.bat` en el PC: arranca el proxy solo si no estaba.
 - Si el PC está apagado, el relay sale directo solo: no hay que tocar nada, pero
   un modelo restringido por país puede volver a dar `403`. Además recuerda 30 s
   que el PC no responde para no esperar en cada petición.
-- El relay arranca solo al abrir un terminal (login) si no estaba: así el agente
-  nunca se queda sin salida al reiniciar AntiGem.
+- El relay arranca solo con el conector (MCP) al abrir AntiGem, o con el bloque
+  de `~/.zprofile` si abres un terminal: el agente nunca se queda sin salida al
+  reiniciar la app.
 - Para dejar de usar el proxy **ya mismo**: `bash quitar-proxy.sh` (el relay sale
   directo al instante).
 - Para quitarlo del todo (variable incluida): `bash quitar-proxy.sh --todo` y
@@ -567,6 +595,9 @@ PowerShell**.
 | `server.mjs` | Conector en el teléfono: interfaz, archivos, repos y túnel de API. |
 | `ui/` | Interfaz de escritorio (HTML, CSS y JavaScript). |
 | `iniciar.sh` | Arranca el conector en segundo plano (con reinicio automático). |
+| `instalar-mcp.sh` | Registra el conector como MCP de AntiGem (`--estado`, `--quitar`). |
+| `autoarranque.sh` | Instala/quita el arranque automático en `~/.zprofile` (`--estado`, `--quitar`). |
+| `mcp-conector.mjs` | Servidor MCP `antigem_pc_conector`: arranca el conector y el relay al abrir AntiGem. |
 | `vigilar.sh` | Mantiene vivo el conector; lo reinicia si se cae. |
 | `estado.sh` | Muestra IP, puerto, clave, salud, carpetas y repositorios. |
 | `probar-vpn.sh` | Comprueba el conector con o sin VPN (direcciones, red local, GitHub, repos). |
@@ -580,7 +611,7 @@ PowerShell**.
 | `config.json` | Se crea solo: puerto, clave, carpetas, repos, `proyectosRaiz` y `modelo`. **No compartir.** |
 | `proxy-modelos.json` | Se crea con `usar-proxy.sh`: PC, puerto y clave del proxy. **No compartir.** |
 | `pc-windows/Conectar-PC.bat` | Lanzador para Windows. |
-| `pc-windows/Conectar-PC.ps1` | Comprueba el teléfono y arranca el túnel local. |
+| `pc-windows/Conectar-PC.ps1` | Comprueba el teléfono, arranca el túnel local y el proxy VPN si hace falta. |
 | `pc-windows/Tunel-PC.ps1` | Túnel TCP `127.0.0.1` → teléfono (sin instalar nada). |
 | `pc-windows/Desconectar-PC.bat` | Cierra el túnel local. |
 | `pc-windows/Iniciar-Proxy-VPN.bat` | Arranca el proxy de modelos por la VPN (Windows). |
@@ -637,8 +668,10 @@ necesita nada de eso en el PC.
 ## Desinstalar
 
 1. En el teléfono: `bash detener.sh`.
-2. En el PC: abre `Desconectar-PC.bat`.
-3. Borra la carpeta del conector en el teléfono y la carpeta `pc-windows` del
+2. Quita el registro MCP: `bash instalar-mcp.sh --quitar`.
+3. Quita el arranque automático: `bash autoarranque.sh --quitar`.
+4. En el PC: abre `Desconectar-PC.bat`.
+5. Borra la carpeta del conector en el teléfono y la carpeta `pc-windows` del
    PC.
-4. Si quieres, borra la cookie del navegador para `http://IP:4096` y para
+6. Si quieres, borra la cookie del navegador para `http://IP:4096` y para
    `http://127.0.0.1:4096`.

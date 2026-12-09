@@ -5,6 +5,8 @@ pc-conector.log
 proxy-modelos.json
 proxy-modelos.log
 proxy-modelos.log.1
+mcp-conector.log
+.iniciar.lock/
 
 # Pruebas locales
 ocweb/

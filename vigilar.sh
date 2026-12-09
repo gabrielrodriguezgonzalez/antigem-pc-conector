@@ -74,12 +74,18 @@ while [ "$PARANDO" -eq 0 ]; do
   fi
 
   if [ -n "$H_PROXY" ] && ! kill -0 "$H_PROXY" 2>/dev/null; then
-    echo "" >>"$LOGPROXY"
-    echo "  [$(date '+%Y-%m-%d %H:%M:%S')] El relay termino (codigo $CODIGO)." >>"$LOGPROXY"
-    echo "  Reiniciando en 2 segundos..." >>"$LOGPROXY"
-    echo "" >>"$LOGPROXY"
-    sleep 2
-    [ "$PARANDO" -eq 1 ] && break
-    arrancar_proxy
+    # Si ya hay otro relay respondiendo (lo arranco el MCP o el login), no se
+    # duplica: antes se reiniciaba cada 2 s y llenaba el registro.
+    if curl -s -m 1 "http://127.0.0.1:8898/__estado" >/dev/null 2>&1; then
+      H_PROXY=""
+    else
+      echo "" >>"$LOGPROXY"
+      echo "  [$(date '+%Y-%m-%d %H:%M:%S')] El relay termino (codigo $CODIGO)." >>"$LOGPROXY"
+      echo "  Reiniciando en 2 segundos..." >>"$LOGPROXY"
+      echo "" >>"$LOGPROXY"
+      sleep 2
+      [ "$PARANDO" -eq 1 ] && break
+      arrancar_proxy
+    fi
   fi
 done
