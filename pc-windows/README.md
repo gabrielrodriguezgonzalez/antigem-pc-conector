@@ -35,14 +35,31 @@ Chrome/Edge  --127.0.0.1:tunel-->  Telefono :4096  -->  OpenCode
 
 1. Copia **solo esta carpeta** (`pc-windows`) al PC. No copies `config.json`.
 2. Doble clic en **`Conectar-PC.bat`**.
-3. Escribe la **IP del teléfono** (la muestra `bash estado.sh` en el teléfono).
-   Se guarda en `telefono.txt`.
+3. **Auto-descubrimiento:** el lanzador busca el teléfono solo en la Wi-Fi. Si lo
+   encuentra, usa su IP automáticamente y no hace falta escribir nada.
+   Si no lo encuentra, escribe la **IP del teléfono** (la muestra
+   `bash estado.sh` en el teléfono). Se guarda en `telefono.txt`.
 4. El lanzador comprueba el teléfono, arranca el proxy VPN si hace falta y abre
    el navegador.
 5. Escribe la **clave de acceso** del teléfono. La sesión dura 30 días.
 
 En el PC no hay que abrir nada más. Deja abierta la ventana
-`AntiGem - Proxy VPN` mientras uses los modelos.
+`AntiGem - Proxy VPN` mientras usas los modelos.
+
+### Descubrir dispositivos antes de conectar
+
+Si quieres ver qué teléfonos hay en la red antes de lanzar el conector:
+
+```
+Descubrir-PC.bat
+```
+
+Escanea la LAN en el puerto `4096` y lista los teléfonos con el conector activo.
+Luego conectas con:
+
+```
+Conectar-PC.bat -Ip IP-ENCONTRADA
+```
 
 ## Uso diario
 
@@ -94,6 +111,12 @@ Iniciar-Proxy-VPN.bat -Log no
 
 `telefono.txt`, `puerto.txt`, `tunel.pid`, `tunel.log`, `proxy-vpn.pid`,
 `proxy-vpn.log`, `proxy-vpn-clave.txt`, `ip-casa.txt`.
+
+## Pruebas básicas (solo PC)
+
+`smoke-tests.bat` ejecuta pruebas rápidas de parseo de direcciones, puertos
+locales y salud del conector/proxy. Sirve para validar que todo esta bien
+despues de copiar la carpeta al PC.
 
 ## Solución de problemas
 

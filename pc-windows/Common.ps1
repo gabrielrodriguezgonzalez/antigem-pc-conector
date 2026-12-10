@@ -80,3 +80,88 @@ function Parar-TunelAnterior([string]$pidFile) {
         }
     } catch { }
 }
+
+# ---------------------------------------------------------------------------
+# Auto-descubrimiento en LAN (para no tener que escribir la IP a mano).
+# ---------------------------------------------------------------------------
+
+function Obtener-IpsLAN {
+    @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.IPAddress -notlike "127.*" -and
+            $_.IPAddress -notlike "169.254.*" -and
+            $_.PrefixOrigin -ne "WellKnown"
+        } |
+        ForEach-Object {
+            $desc = ""
+            try { $desc = (Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction Stop).InterfaceDescription } catch { }
+            if ($desc -match "(?i)vpn|wireguard|wintun|openvpn|tap|tailscale|zerotier|pia|adguard") { return }
+            [pscustomobject]@{
+                IP = $_.IPAddress.IPAddressToString
+                Prefix = [int]$_.PrefixLength
+            }
+        })
+}
+
+function Probar-PuertoRemoto([string]$ip, [int]$puerto, [int]$msTimeout) {
+    try {
+        $c = New-Object System.Net.Sockets.TcpClient
+        $iar = $c.BeginConnect($ip, $puerto, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne($msTimeout)) {
+            $c.Close(); return $false
+        }
+        $c.EndConnect($iar)
+        $c.Close()
+        return $true
+    } catch { return $false }
+}
+
+function Probar-SaludRemota([string]$ip, [int]$puerto) {
+    try {
+        $r = Invoke-WebRequest -UseBasicParsing -Uri "http://$ip:$puerto/__health" -TimeoutSec 2
+        if ($r.StatusCode -eq 200) { return ($r.Content | ConvertFrom-Json) }
+    } catch { }
+    return $null
+}
+
+function Buscar-TelefonoEnLAN([int]$puerto = 4096, [int]$msTimeout = 250) {
+    $ips = Obtener-IpsLAN
+    $candidatas = New-Object System.Collections.ArrayList
+
+    foreach ($local in $ips) {
+        $partes = $local.IP.Split('.')
+        if ($partes.Length -ne 4) { continue }
+        $base = "$($partes[0]).$($partes[1]).$($partes[2])"
+        $prefix = $local.Prefix
+        if ($prefix -lt 1 -or $prefix -gt 30) { $prefix = 24 }
+
+        # Gateway (.1) - es comun que el telefono este cerca.
+        $cand = "$base.1"
+        if ($cand -ne $local.IP -and -not $candidatas.Contains($cand)) { [void]$candidatas.Add($cand) }
+
+        # Rango reducido para que el escaneo sea rapido (~80 IPs max).
+        for ($i = 2; $i -le 40; $i++) {
+            $cand = "$base.$i"
+            if ($cand -ne $local.IP -and -not $candidatas.Contains($cand)) { [void]$candidatas.Add($cand) }
+        }
+        for ($i = 200; $i -le 254; $i++) {
+            $cand = "$base.$i"
+            if ($cand -ne $local.IP -and -not $candidatas.Contains($cand)) { [void]$candidatas.Add($cand) }
+        }
+    }
+
+    $maxCandidatas = 80
+    if ($candidatas.Count -gt $maxCandidatas) {
+        $candidatas = $candidatas | Select-Object -First $maxCandidatas
+    }
+
+    foreach ($cand in $candidatas) {
+        if (Probar-PuertoRemoto $cand $puerto $msTimeout) {
+            $salud = Probar-SaludRemota $cand $puerto
+            if ($salud -and $salud.conector -eq $true) {
+                return @{ IP = $cand; Puerto = $puerto; Salud = $salud }
+            }
+        }
+    }
+    return $null
+}

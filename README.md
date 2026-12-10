@@ -619,6 +619,9 @@ PowerShell**.
 | `pc-windows/Comprobar-PIA-Proxy.bat` | Dice si el proxy sale por la VPN (sirve con PIA, AdGuard, etc.). |
 | `pc-windows/Desactivar-SplitTunnel.bat` | Apaga (o enciende con `-Activar`) el Split Tunnel de PIA con `piactl`. |
 | `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro; no instala nada. |
+| `pc-windows/Descubrir-PC.bat` | Escanea la Wi-Fi y lista teléfonos con el conector activo (evita escribir IP). |
+| `pc-windows/Estado-PC.bat` | Vista única de diagnóstico: túnel, conector, proxy, IP de salida. |
+| `pc-windows/smoke-tests.bat` | Pruebas básicas de parseo, puertos y salud (validar tras copiar al PC). |
 | `pc-windows/telefono.txt` | IP(s) guardadas (se crea en el PC; acepta varias). |
 | `pc-windows/puerto.txt` | Puerto guardado (se crea en el PC). |
 

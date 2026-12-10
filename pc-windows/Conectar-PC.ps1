@@ -105,6 +105,27 @@ $base = ""
 
 for ($intento = 1; $intento -le 3; $intento++) {
     if ($candidatas.Count -eq 0) {
+        # Auto-descubrimiento en LAN: evita escribir la IP a mano la primera vez.
+        Write-Host "  Buscando AntiGem en la red local (Wi-Fi)…" -ForegroundColor Gray
+        $descubierto = Buscar-TelefonoEnLAN $puerto 250
+        if ($descubierto) {
+            $ip = $descubierto.IP
+            $puerto = $descubierto.Puerto
+            $base = "http://$ip:$puerto/"
+            $ok = $true
+            $datos = $descubierto.Salud
+            if ($datos.version) { $version = [int]$datos.version }
+            if ($datos.opencode -ne $true) {
+                Write-Host ""
+                Write-Host "  El conector responde, pero OpenCode no esta activo." -ForegroundColor Yellow
+                Write-Host "  Abre OpenCode dentro de AntiGem en el telefono y vuelve a intentarlo." -ForegroundColor Yellow
+            }
+            Write-Host ""
+            Write-Host "  Telefono encontrado automaticamente en $ip:$puerto" -ForegroundColor Green
+            break
+        }
+
+        Write-Host "  No se encontro ningun telefono Automaticamente." -ForegroundColor Yellow
         Write-Host "  Escribe la IP que muestra el telefono al iniciar el conector."
         Write-Host "  Ejemplo: 192.168.1.50"
         Write-Host "  Si hay VPN, vale la IP de la VPN que muestra bash estado.sh."
