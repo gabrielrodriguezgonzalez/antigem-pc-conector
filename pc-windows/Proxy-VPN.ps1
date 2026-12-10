@@ -7,21 +7,42 @@
 #
 # Uso normal: doble clic en Iniciar-Proxy-VPN.bat
 # Manual:     powershell -ExecutionPolicy Bypass -File Proxy-VPN.ps1
-# Opciones:   -Puerto 8888   -Clave "algo"
+# Opciones:   -Puerto 8888   -Clave "algo"   -Clave auto   -Escuchar IP
+#             -Log proxy-vpn.log   -Log no
+#
+# Seguridad: por defecto escucha solo en 127.0.0.1 y en la IP de la red local
+# (no en todas las interfaces). -Escuchar 0.0.0.0 vuelve al comportamiento
+# antiguo. Sin clave avisa en rojo: en una Wi-Fi compartida conviene usar
+# -Clave "algo" o -Clave auto.
 
 param(
   [int]$Puerto = 8888,
-  [string]$Clave = ""
+  [string]$Clave = "",
+  [string]$Escuchar = "",
+  [string]$Log = "proxy-vpn.log"
 )
 
 $ErrorActionPreference = "Stop"
+$VERSION = "1.1"
 $raiz = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pidArchivo = Join-Path $raiz "proxy-vpn.pid"
 $linea = "=============================================="
 
+# Clave automatica: se genera una y se guarda para pasarsela al telefono.
+if ($Clave -eq "auto") {
+  $letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+  $azar = New-Object System.Random
+  $Clave = -join (1..10 | ForEach-Object { $letras[$azar.Next(0, $letras.Length)] })
+  try { Set-Content -Path (Join-Path $raiz "proxy-vpn-clave.txt") -Value $Clave -Encoding ASCII } catch { }
+}
+
+# Log a archivo (se rota al pasar de 2 MB). -Log no lo desactiva.
+if ($Log -eq "proxy-vpn.log") { $Log = Join-Path $raiz "proxy-vpn.log" }
+if ($Log -eq "no" -or $Log -eq "-") { $Log = "" }
+
 Write-Host ""
 Write-Host $linea
-Write-Host "  AntiGem - Proxy VPN (modelos por la VPN del PC)"
+Write-Host "  AntiGem - Proxy VPN (modelos por la VPN del PC)  v$VERSION"
 Write-Host $linea
 Write-Host ""
 
@@ -41,48 +62,122 @@ public class AntiGemProxy
 {
     private TextWriter _salida;
     private string _clave = "";
-    private TcpListener _escucha;
+    private TcpListener[] _escuchas = new TcpListener[0];
     private bool _parado;
     private string _ipCache = "";
     private DateTime _ipCuando = DateTime.MinValue;
     private readonly object _candado = new object();
+    private readonly object _candadoLog = new object();
 
     private int _puerto = 0;
+    private int _conexiones = 0;
+    private int _errores = 0;
+    private int _bloqueados = 0;
+    private string _log = "";
+    private string _escucha = "";
+    private string[] _hosts = new string[0];
+    private string _hostsTexto = "";
 
     public AntiGemProxy(TextWriter salida)
     {
         _salida = TextWriter.Synchronized(salida);
     }
 
-    public void Iniciar(int puerto, string clave)
+    public void Iniciar(int puerto, string clave, string escuchar, string archivoLog, string hosts)
     {
         _puerto = puerto;
         _clave = clave == null ? "" : clave;
-        _escucha = new TcpListener(IPAddress.Any, puerto);
-        _escucha.Start();
-        Thread hilo = new Thread(Aceptar);
-        hilo.IsBackground = true;
-        hilo.Start();
+        _log = archivoLog == null ? "" : archivoLog;
+        _escucha = escuchar == null ? "" : escuchar;
+        _hostsTexto = hosts == null ? "" : hosts.Trim();
+        if (_hostsTexto.Length > 0)
+        {
+            string[] crudos = _hostsTexto.Split(new char[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            System.Collections.Generic.List<string> limpios = new System.Collections.Generic.List<string>();
+            foreach (string c in crudos)
+            {
+                string h = c.Trim().ToLowerInvariant();
+                if (h.Length > 0) limpios.Add(h);
+            }
+            _hosts = limpios.ToArray();
+        }
+
+        IPAddress fija = null;
+        if (_escucha.Length > 0 && _escucha != "0.0.0.0")
+        {
+            fija = IPAddress.Parse(_escucha);
+        }
+
+        if (fija == null)
+        {
+            _escuchas = new TcpListener[] { new TcpListener(IPAddress.Any, puerto) };
+        }
+        else if (fija.Equals(IPAddress.Loopback))
+        {
+            _escuchas = new TcpListener[] { new TcpListener(fija, puerto) };
+        }
+        else
+        {
+            _escuchas = new TcpListener[] {
+                new TcpListener(IPAddress.Loopback, puerto),
+                new TcpListener(fija, puerto)
+            };
+        }
+
+        foreach (TcpListener uno in _escuchas) uno.Start();
+        foreach (TcpListener uno in _escuchas)
+        {
+            TcpListener actual = uno;
+            Thread hilo = new Thread(delegate() { Aceptar(actual); });
+            hilo.IsBackground = true;
+            hilo.Start();
+        }
     }
 
     public void Parar()
     {
         _parado = true;
-        try { if (_escucha != null) _escucha.Stop(); } catch { }
+        foreach (TcpListener uno in _escuchas)
+        {
+            try { uno.Stop(); } catch { }
+        }
     }
+
+    public int Conexiones { get { return _conexiones; } }
+    public int Errores { get { return _errores; } }
 
     private void Escribir(string texto)
     {
         try { _salida.WriteLine(texto); } catch { }
+        if (_log.Length == 0) return;
+        try
+        {
+            lock (_candadoLog)
+            {
+                try
+                {
+                    FileInfo archivo = new FileInfo(_log);
+                    if (archivo.Exists && archivo.Length > 2 * 1024 * 1024)
+                    {
+                        File.Copy(_log, _log + ".1", true);
+                        File.Delete(_log);
+                    }
+                }
+                catch { }
+                File.AppendAllText(_log, texto + Environment.NewLine);
+            }
+        }
+        catch { }
     }
 
-    private void Aceptar()
+    private void Aceptar(TcpListener escucha)
     {
         while (!_parado)
         {
             TcpClient cliente;
-            try { cliente = _escucha.AcceptTcpClient(); }
+            try { cliente = escucha.AcceptTcpClient(); }
             catch { break; }
+            Interlocked.Increment(ref _conexiones);
             Thread hilo = new Thread(delegate() { Atender(cliente); });
             hilo.IsBackground = true;
             hilo.Start();
@@ -115,7 +210,11 @@ public class AntiGemProxy
                 if (metodo == "GET" && destino.EndsWith("/__proxyinfo"))
                 {
                     string salida = IpPublica();
-                    string cuerpo = "{\"ok\":true,\"salida\":\"" + salida + "\",\"puerto\":" + _puerto + "}";
+                    string cuerpo = "{\"ok\":true,\"salida\":\"" + salida + "\",\"puerto\":" + _puerto +
+                        ",\"escucha\":\"" + _escucha + "\",\"clave\":" + (_clave.Length > 0 ? "true" : "false") +
+                        ",\"hosts\":\"" + _hostsTexto.Replace("\"", "") + "\"" +
+                        ",\"conexiones\":" + _conexiones + ",\"errores\":" + _errores +
+                        ",\"bloqueados\":" + _bloqueados + "}";
                     byte[] bytes = Encoding.UTF8.GetBytes(cuerpo);
                     string cabeza = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
                         "Content-Length: " + bytes.Length + "\r\nConnection: close\r\n\r\n";
@@ -141,10 +240,21 @@ public class AntiGemProxy
                     Separar(destino, out host, out puerto);
                     Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + "  CONNECT " + host + ":" + puerto);
 
+                    // Lista opcional de hosts: si se indico, solo se dejan pasar
+                    // los dominios de las APIs de modelos (y subdominios con *.).
+                    if (!Permitido(host))
+                    {
+                        Interlocked.Increment(ref _bloqueados);
+                        Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + "  BLOQUEADO " + host + " (fuera de -Hosts)");
+                        Responder(flujo, "403 Forbidden", "");
+                        return;
+                    }
+
                     TcpClient arriba;
                     try { arriba = Conectar(host, puerto, 10000); }
                     catch (Exception e)
                     {
+                        Interlocked.Increment(ref _errores);
                         Escribir("  ERROR " + host + ":" + puerto + " -> " + Mensaje(e));
                         Responder(flujo, "502 Bad Gateway", "");
                         return;
@@ -156,9 +266,7 @@ public class AntiGemProxy
                         flujo.Write(ok, 0, ok.Length);
                         flujo.Flush();
                         NetworkStream otro = arriba.GetStream();
-                        Task a = Copiar(otro, flujo);
-                        Task b = Copiar(flujo, otro);
-                        Task.WaitAny(new Task[] { a, b });
+                        Bombear(otro, flujo);
                     }
                 }
                 else if (destino.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
@@ -171,10 +279,19 @@ public class AntiGemProxy
                     }
                     Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + "  " + metodo + " " + uri.Host);
 
+                    if (!Permitido(uri.Host))
+                    {
+                        Interlocked.Increment(ref _bloqueados);
+                        Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + "  BLOQUEADO " + uri.Host + " (fuera de -Hosts)");
+                        Responder(flujo, "403 Forbidden", "");
+                        return;
+                    }
+
                     TcpClient arriba;
                     try { arriba = Conectar(uri.Host, uri.Port, 10000); }
                     catch (Exception e)
                     {
+                        Interlocked.Increment(ref _errores);
                         Escribir("  ERROR " + uri.Host + " -> " + Mensaje(e));
                         Responder(flujo, "502 Bad Gateway", "");
                         return;
@@ -198,9 +315,7 @@ public class AntiGemProxy
                         NetworkStream otro = arriba.GetStream();
                         otro.Write(bytes, 0, bytes.Length);
                         otro.Flush();
-                        Task a = Copiar(otro, flujo);
-                        Task b = Copiar(flujo, otro);
-                        Task.WaitAny(new Task[] { a, b });
+                        Bombear(otro, flujo);
                     }
                 }
                 else
@@ -211,6 +326,7 @@ public class AntiGemProxy
         }
         catch (Exception e)
         {
+            Interlocked.Increment(ref _errores);
             Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + "  error: " + Mensaje(e));
         }
     }
@@ -220,6 +336,25 @@ public class AntiGemProxy
         Exception basee = e;
         while (basee.InnerException != null) basee = basee.InnerException;
         return basee.Message;
+    }
+
+    private bool Permitido(string host)
+    {
+        if (_hosts.Length == 0) return true;
+        string h = (host == null ? "" : host).Trim().TrimEnd('.').ToLowerInvariant();
+        if (h.Length == 0) return false;
+        foreach (string patron in _hosts)
+        {
+            string p = patron.TrimEnd('.');
+            if (p.Length == 0) continue;
+            if (p.StartsWith("*."))
+            {
+                string resto = p.Substring(1);
+                if (h.EndsWith(resto) || h == p.Substring(2)) return true;
+            }
+            else if (h == p) return true;
+        }
+        return false;
     }
 
     private bool Autorizado(string[] lineas)
@@ -330,19 +465,26 @@ public class AntiGemProxy
             if (_ipCache.Length > 0 && (DateTime.UtcNow - _ipCuando).TotalSeconds < 120)
                 return _ipCache;
         }
-        string ip = "?";
-        try
+        string ip = "";
+        try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+        string[] urls = new string[] { "https://api.ipify.org", "https://icanhazip.com" };
+        foreach (string url in urls)
         {
-            HttpWebRequest peticion = (HttpWebRequest)WebRequest.Create("http://api.ipify.org");
-            peticion.Proxy = null;
-            peticion.Timeout = 5000;
-            peticion.ReadWriteTimeout = 5000;
-            peticion.UserAgent = "AntiGem-Proxy";
-            using (HttpWebResponse respuesta = (HttpWebResponse)peticion.GetResponse())
-            using (StreamReader lector = new StreamReader(respuesta.GetResponseStream()))
-                ip = lector.ReadToEnd().Trim();
+            try
+            {
+                HttpWebRequest peticion = (HttpWebRequest)WebRequest.Create(url);
+                peticion.Proxy = null;
+                peticion.Timeout = 5000;
+                peticion.ReadWriteTimeout = 5000;
+                peticion.UserAgent = "AntiGem-Proxy";
+                using (HttpWebResponse respuesta = (HttpWebResponse)peticion.GetResponse())
+                using (StreamReader lector = new StreamReader(respuesta.GetResponseStream()))
+                    ip = lector.ReadToEnd().Trim();
+                if (ip.Length > 0) break;
+            }
+            catch { ip = ""; }
         }
-        catch { ip = "?"; }
+        if (ip.Length == 0) ip = "?";
         lock (_candado) { _ipCache = ip; _ipCuando = DateTime.UtcNow; }
         return ip;
     }
@@ -404,7 +546,12 @@ try {
       $_.IPAddress -notlike "169.254.*" -and
       $_.PrefixOrigin -ne "WellKnown"
     } |
-    Select-Object -ExpandProperty IPAddress)
+    ForEach-Object {
+      $desc = ""
+      try { $desc = (Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction Stop).InterfaceDescription } catch { }
+      if ($desc -match "(?i)vpn|wireguard|wintun|openvpn|tap|tailscale|zerotier|pia|adguard") { return }
+      $_.IPAddress
+    })
 } catch { }
 if ($ips.Count -eq 0) {
   try {
@@ -414,13 +561,31 @@ if ($ips.Count -eq 0) {
   } catch { }
 }
 
+# Direccion de escucha: por defecto solo loopback + la red local, nunca
+# todas las interfaces. -Escuchar 0.0.0.0 restaura el comportamiento abierto.
+$ipEscucha = $Escuchar.Trim()
+if ($ipEscucha -eq "0.0.0.0") { $ipEscucha = "" }
+if (-not $ipEscucha -and $ips.Count -gt 0) { $ipEscucha = $ips[0] }
+if ($ipEscucha) {
+  $pruebaIp = $null
+  if (-not [System.Net.IPAddress]::TryParse($ipEscucha, [ref]$pruebaIp)) {
+    Write-Host "La direccion -Escuchar no es valida: $ipEscucha" -ForegroundColor Red
+    exit 1
+  }
+}
+
 $proxy = New-Object AntiGemProxy -ArgumentList ([Console]::Out)
-$proxy.Iniciar($Puerto, $Clave)
+$proxy.Iniciar($Puerto, $Clave, $ipEscucha, $Log)
 
 Set-Content -Path $pidArchivo -Value $PID -Encoding ASCII
 
 Write-Host ""
 Write-Host "Proxy activo en el puerto $Puerto." -ForegroundColor Green
+if ($ipEscucha) {
+  Write-Host "  Escucha:    127.0.0.1 y $ipEscucha (solo esta red)" -ForegroundColor Cyan
+} else {
+  Write-Host "  Escucha:    todas las interfaces (0.0.0.0)" -ForegroundColor Yellow
+}
 if ($ips.Count -gt 0) {
   foreach ($ip in $ips) {
     Write-Host ("  Direccion:  http://{0}:{1}" -f $ip, $Puerto) -ForegroundColor Cyan
@@ -429,18 +594,27 @@ if ($ips.Count -gt 0) {
   Write-Host ("  Direccion:  http://IP-DEL-PC:{0}" -f $Puerto) -ForegroundColor Cyan
 }
 if ($Clave.Length -gt 0) {
-  Write-Host "  Clave del proxy: $Clave"
+  Write-Host "  Clave del proxy: $Clave" -ForegroundColor Yellow
+} else {
+  Write-Host ""
+  Write-Host "  AVISO: el proxy no tiene clave." -ForegroundColor Red
+  Write-Host "  Cualquier equipo de tu Wi-Fi puede usarlo. Si la red es compartida:" -ForegroundColor Yellow
+  Write-Host "    Iniciar-Proxy-VPN.bat -Clave auto" -ForegroundColor Yellow
+  Write-Host "  y despues pasa esa clave al telefono (usar-proxy.sh ... CLAVE)." -ForegroundColor Yellow
+}
+if ($Log) {
+  Write-Host "  Registro:   $Log" -ForegroundColor DarkGray
 }
 Write-Host ""
 Write-Host "Salida a Internet de este PC: $($proxy.IpPublica())"
 Write-Host "  (debe ser la IP de la VPN; comprueba que PIA esta conectada)"
 Write-Host ""
 Write-Host "En el telefono, una vez:"
-if ($ips.Count -gt 0) {
-  Write-Host ("  bash usar-proxy.sh {0} {1}" -f $ips[0], $Puerto) -ForegroundColor Yellow
-} else {
-  Write-Host ("  bash usar-proxy.sh IP-DEL-PC {0}" -f $Puerto) -ForegroundColor Yellow
-}
+$ipComando = "IP-DEL-PC"
+if ($ips.Count -gt 0) { $ipComando = $ips[0] }
+$comandoProxy = "  bash usar-proxy.sh {0} {1}" -f $ipComando, $Puerto
+if ($Clave.Length -gt 0) { $comandoProxy = "$comandoProxy $Clave" }
+Write-Host $comandoProxy -ForegroundColor Yellow
 Write-Host ""
 Write-Host "Deja esta ventana abierta mientras uses los modelos."
 Write-Host "Para parar: cierra la ventana o ejecuta Detener-Proxy-VPN.bat"
@@ -452,5 +626,5 @@ try {
   $proxy.Parar()
   Remove-Item $pidArchivo -ErrorAction SilentlyContinue
   Write-Host ""
-  Write-Host "Proxy detenido."
+  Write-Host ("Proxy detenido. Conexiones: {0}  Errores: {1}" -f $proxy.Conexiones, $proxy.Errores)
 }

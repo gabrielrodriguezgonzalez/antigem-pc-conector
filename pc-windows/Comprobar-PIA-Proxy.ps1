@@ -18,7 +18,7 @@
 param(
   [int]$Puerto = 8888,
   [string]$IpCasa = "",
-  [string]$IpiVpn = ""
+  [Alias("IpiVpn")][string]$IpVpn = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -161,12 +161,12 @@ Write-Host ""
 $ok = $false
 $motivo = ""
 
-if ($IpiVpn) {
-  if ($via -and $via -eq $IpiVpn.Trim()) {
+if ($IpVpn) {
+  if ($via -and $via -eq $IpVpn.Trim()) {
     $ok = $true
     $motivo = "el proxy sale por la IP de VPN indicada ($via)"
   } else {
-    $motivo = "el proxy sale por '$via' y la IP de VPN indicada es '$IpiVpn'"
+    $motivo = "el proxy sale por '$via' y la IP de VPN indicada es '$IpVpn'"
   }
 } elseif ($IpCasa) {
   if (-not $via) {
@@ -202,7 +202,7 @@ Write-Host "  RESULTADO: el proxy NO esta confirmado por la VPN." -ForegroundCol
 Write-Host "  $motivo"
 Write-Host ""
 
-if (-not $IpCasa -and -not $IpiVpn) {
+if (-not $IpCasa -and -not $IpVpn) {
   Write-Host "  Averigua tu IP de casa: apaga la VPN un momento y abre"
   Write-Host "  https://icanhazip.com en el navegador. Despues:"
   Write-Host "    Comprobar-PIA-Proxy.bat -IpCasa TU-IP-DE-CASA"
@@ -224,6 +224,6 @@ if (-not $IpCasa -and -not $IpiVpn) {
 
 Write-Host ""
 Write-Host "  Alternativa: si sabes la IP de la VPN, pasala directamente:"
-Write-Host "    Comprobar-PIA-Proxy.bat -IpiVpn 212.227.226.242"
+Write-Host "    Comprobar-PIA-Proxy.bat -IpVpn 212.227.226.242"
 Write-Host $linea
 exit 2

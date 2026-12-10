@@ -22,6 +22,9 @@ $portFile = Join-Path $dir "puerto.txt"
 $pidFile  = Join-Path $dir "tunel.pid"
 $tunel    = Join-Path $dir "Tunel-PC.ps1"
 
+# Funciones comunes (puertos, salud, proxy, direcciones y limpieza).
+. (Join-Path $dir "Common.ps1")
+
 function Escribir-Titulo {
     Write-Host ""
     Write-Host "  AntiGem PC Connector" -ForegroundColor Cyan
@@ -29,64 +32,12 @@ function Escribir-Titulo {
     Write-Host ""
 }
 
-function Parar-TunelAnterior {
-    if (Test-Path $pidFile) {
-        $viejo = (Get-Content $pidFile -Raw).Trim()
-        if ($viejo -match "^\d+$") {
-            try {
-                $proceso = Get-Process -Id ([int]$viejo) -ErrorAction SilentlyContinue
-                if ($proceso) { Stop-Process -Id ([int]$viejo) -Force -ErrorAction SilentlyContinue }
-            } catch { }
-        }
-        Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
-    }
-    # Tambien cierra tuneles viejos que perdieron su archivo de PID.
-    try {
-        $viejos = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction Stop |
-            Where-Object { $_.CommandLine -and $_.CommandLine -like "*Tunel-PC.ps1*" }
-        foreach ($v in $viejos) {
-            if ($v.ProcessId -ne $PID) {
-                Stop-Process -Id $v.ProcessId -Force -ErrorAction SilentlyContinue
-            }
-        }
-    } catch { }
-}
-
-function Probar-Puerto([int]$p) {
-    try {
-        $c = New-Object System.Net.Sockets.TcpClient
-        $iar = $c.BeginConnect("127.0.0.1", $p, $null, $null)
-        if (-not $iar.AsyncWaitHandle.WaitOne(700)) { $c.Close(); return $false }
-        $c.EndConnect($iar)
-        $c.Close()
-        return $true
-    } catch {
-        return $false
-    }
-}
-
-function Leer-Salud([int]$p) {
-    try {
-        $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$p/__health" -TimeoutSec 2
-        if ($r.StatusCode -eq 200) { return ($r.Content | ConvertFrom-Json) }
-    } catch { }
-    return $null
-}
-
 # El proxy VPN del PC es lo que hace que los modelos salgan por la VPN aunque
 # el telefono no tenga VPN. Se arranca desde aqui para no tener que abrir
 # Iniciar-Proxy-VPN.bat a mano: solo queda escribir la clave en el navegador.
-function Leer-Proxy([int]$p) {
-    try {
-        $r = Invoke-RestMethod -Uri "http://127.0.0.1:$p/__proxyinfo" -TimeoutSec 2 -UseBasicParsing
-        if ($r.ok -eq $true) { return $r }
-    } catch { }
-    return $null
-}
-
 function Asegurar-Proxy {
     $proxyPuerto = 8888
-    $info = Leer-Proxy $proxyPuerto
+    $info = Leer-ProxyLocal $proxyPuerto
     if ($info) {
         Write-Host "  Proxy VPN del PC: ya estaba activo en el puerto $proxyPuerto." -ForegroundColor Gray
         return $true
@@ -110,7 +61,7 @@ function Asegurar-Proxy {
 
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Milliseconds 500
-        $info = Leer-Proxy $proxyPuerto
+        $info = Leer-ProxyLocal $proxyPuerto
         if ($info) {
             Write-Host "  Proxy VPN listo: puerto $proxyPuerto (salida $($info.salida))." -ForegroundColor Green
             return $true
@@ -127,29 +78,6 @@ $puerto = 4096
 if (Test-Path $portFile) {
     $t = (Get-Content $portFile -Raw).Trim()
     if ($t -match "^\d+$") { $puerto = [int]$t }
-}
-
-function Normalizar-Direccion([string]$valor) {
-    $texto = ($valor -replace "\s+", "").Trim()
-    if ([string]::IsNullOrWhiteSpace($texto)) { return $null }
-    $servidor = $texto
-    $puertoDestino = $puerto
-    if ($servidor -match "^https?://") {
-        try {
-            $u = [uri]$servidor
-            $servidor = $u.Host
-            if ($u.Port -gt 0) { $puertoDestino = $u.Port }
-        } catch { return $null }
-    } else {
-        $servidor = $servidor -replace "/.*$", ""
-        if ($servidor -match "^(.*):(\d+)$") {
-            $servidor = $Matches[1]
-            $puertoDestino = [int]$Matches[2]
-        }
-    }
-    $servidor = $servidor.Trim()
-    if ($servidor -notmatch "^[A-Za-z0-9\.\-]+$") { return $null }
-    return @{ Host = $servidor; Puerto = $puertoDestino }
 }
 
 # Puede haber varias direcciones guardadas: la Wi-Fi, la de la VPN, etc.
@@ -192,7 +120,7 @@ for ($intento = 1; $intento -le 3; $intento++) {
     }
 
     foreach ($cand in @($candidatas)) {
-        $par = Normalizar-Direccion $cand
+        $par = Convertir-Direccion $cand $puerto
         if (-not $par) {
             Write-Host "  La direccion no parece valida: $cand" -ForegroundColor Yellow
             continue
@@ -271,8 +199,15 @@ if (-not $ok) {
     exit 1
 }
 
-# Guardar solo la direccion que funciono.
-Set-Content -Path $ipFile -Value $ip -NoNewline
+# Guardar la que funciono primero y conservar las demas candidatas
+# (Wi-Fi, VPN...). Asi un cambio de red no borra las alternativas.
+$guardar = @($ip)
+foreach ($c in $candidatas) {
+    $parGuardar = Convertir-Direccion $c $puerto
+    if (-not $parGuardar) { continue }
+    if ($parGuardar.Host -ne $ip) { $guardar += $parGuardar.Host }
+}
+Set-Content -Path $ipFile -Value ($guardar -join "`n")
 Set-Content -Path $portFile -Value $puerto -NoNewline
 
 
@@ -290,7 +225,7 @@ if (-not (Test-Path $tunel)) {
 }
 
 # Cerrar un tunel anterior evita quedarse con la IP antigua o el puerto ocupado.
-Parar-TunelAnterior
+Parar-TunelAnterior $pidFile
 
 Write-Host "  Abriendo la conexion local segura..." -ForegroundColor Gray
 
@@ -299,7 +234,7 @@ $relay = $null
 
 foreach ($p in 4096..4110) {
     # Si otro programa ocupa el puerto, se prueba el siguiente.
-    if (Probar-Puerto $p) { continue }
+    if (Probar-PuertoLocal $p) { continue }
 
     $argumentos = @(
         "-NoProfile",
@@ -320,7 +255,7 @@ foreach ($p in 4096..4110) {
 
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Milliseconds 250
-        $salud = Leer-Salud $p
+        $salud = Leer-SaludLocal $p
         if ($salud -and $salud.conector -eq $true) {
             $local = $p
             break
@@ -340,6 +275,14 @@ if ($local -eq 0) {
     Write-Host ""
     Write-Host "  No se pudo abrir un puerto local para la conexion segura." -ForegroundColor Red
     Write-Host "  Cierra otros programas que usen los puertos 4096 a 4110 y reintenta." -ForegroundColor Yellow
+    $logTunel = Join-Path $dir "tunel.log"
+    if (Test-Path $logTunel) {
+        Write-Host ""
+        Write-Host "  Ultimas lineas de tunel.log:" -ForegroundColor DarkGray
+        Get-Content $logTunel -Tail 8 -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host "    $_" -ForegroundColor DarkGray
+        }
+    }
     Read-Host "  Pulsa Enter para cerrar"
     exit 1
 }

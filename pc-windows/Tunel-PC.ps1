@@ -14,6 +14,21 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$raiz = Split-Path -Parent $MyInvocation.MyCommand.Path
+$log = Join-Path $raiz "tunel.log"
+
+function Escribir-Log([string]$texto) {
+    try {
+        $info = New-Object System.IO.FileInfo($log)
+        if ($info.Exists -and $info.Length -gt 1048576) {
+            Move-Item $log "$log.1" -Force -ErrorAction SilentlyContinue
+        }
+        Add-Content -Path $log -Value ("[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $texto) -Encoding UTF8
+    } catch { }
+}
+
+Escribir-Log "Tunel 127.0.0.1:$LocalPort -> $RemoteHost:$RemotePort"
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Net;
@@ -79,5 +94,6 @@ public static class AntiGemRelay
 try {
     [AntiGemRelay]::Start($LocalPort, $RemoteHost, $RemotePort)
 } catch {
+    Escribir-Log ("ERROR: " + $_.Exception.Message)
     exit 1
 }

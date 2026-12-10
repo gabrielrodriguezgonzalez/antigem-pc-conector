@@ -14,6 +14,14 @@ ocweb2/
 ck.txt
 pf.js
 
-# Datos del PC
+# Datos del PC (se crean solos; no versionar)
 pc-windows/ip-casa.txt
+pc-windows/telefono.txt
+pc-windows/puerto.txt
+pc-windows/tunel.pid
+pc-windows/tunel.log
+pc-windows/tunel.log.1
 pc-windows/proxy-vpn.pid
+pc-windows/proxy-vpn.log
+pc-windows/proxy-vpn.log.1
+pc-windows/proxy-vpn-clave.txt
