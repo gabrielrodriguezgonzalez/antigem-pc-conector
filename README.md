@@ -9,11 +9,76 @@ Sin VS Code. Sin SSH. Sin instalar nada en el PC. Solo el navegador.
 [Repositorio en GitHub](https://github.com/gabrielrodriguezgonzalez/antigem-pc-conector) ·
 Licencia MIT · © Gabriel Rodríguez González
 
+```mermaid
+flowchart LR
+    subgraph PC["🖥️ PC con Windows"]
+        direction TB
+        Chrome["Chrome / Edge"]
+        Tunnel["Túnel local<br/>127.0.0.1:4096"]
+        Folder["Carpeta del PC<br/>(File System Access)"]
+        Proxy["Proxy VPN<br/>:8888"]
+    end
+
+    subgraph Phone["📱 Teléfono con AntiGem"]
+        direction TB
+        Connector["Conector AntiGem<br/>:4096"]
+        OpenCode["OpenCode<br/>(agente)"]
+        PhoneFolder["Carpeta del teléfono"]
+        Relay["Relay de modelos<br/>127.0.0.1:8898"]
+    end
+
+    VPN["🔒 VPN del PC"]
+    Provider["Proveedor del modelo"]
+    GitHub["🐙 GitHub<br/>repositorio público"]
+
+    Chrome -->|"Wi-Fi + clave"| Tunnel
+    Tunnel -->|"HTTP"| Connector
+    Chrome <-->|"API de archivos"| Folder
+    Connector --> OpenCode
+    Connector --> PhoneFolder
+    OpenCode -->|"git push"| GitHub
+    OpenCode --> Relay
+    Relay -->|"HTTPS CONNECT"| Proxy
+    Proxy --> VPN
+    VPN --> Provider
 ```
-PC (Chrome / Edge)  --- Wi-Fi --->  Teléfono: conector (4096)  --->  OpenCode de AntiGem
-        ^                                     |
-        |  tunel local 127.0.0.1 (solo PC)    +-->  carpeta del teléfono
-        +-------------------------------------+-->  GitHub (repositorio público)
+
+En una sola pasada:
+
+1. El **navegador del PC** habla con el **túnel local** (`127.0.0.1`), que
+   reenvía por Wi-Fi al **conector del teléfono**.
+2. El conector publica el **OpenCode** que ya corre dentro de AntiGem y le da
+   acceso a la **carpeta del teléfono**.
+3. El **PC** puede vincular una carpeta real de Windows: el navegador la
+   sincroniza con el proyecto del teléfono.
+4. Para los modelos, OpenCode usa el **relay local**, que sale por el
+   **proxy VPN del PC** (y de ahí por la VPN) cuando está activo; si no, sale
+   directo.
+5. Los cambios se suben solos a **GitHub** (repositorio público del proyecto).
+
+### Arranque automático, paso a paso
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Usuario
+    participant A as AntiGem
+    participant M as MCP antigem_pc_conector
+    participant C as Conector :4096
+    participant R as Relay :8898
+    participant P as Conectar-PC.bat
+    participant X as Proxy VPN :8888
+
+    U->>A: Abre AntiGem
+    A->>M: Inicia el servidor MCP
+    M->>C: Arranca el conector si no estaba
+    M->>R: Arranca el relay si no estaba
+    U->>P: Abre Conectar-PC.bat
+    P->>P: Auto-descubre el teléfono en la Wi-Fi
+    P->>X: Arranca el proxy VPN si no estaba
+    P->>U: Abre el navegador en 127.0.0.1
+    U->>C: Escribe la clave de acceso
+    C-->>U: Interfaz de escritorio lista
 ```
 
 El conector encuentra solo el servidor de OpenCode que ya está corriendo, pide

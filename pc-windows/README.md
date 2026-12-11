@@ -16,11 +16,32 @@ Hay **dos modos** que se pueden usar juntos:
 `Conectar-PC.bat` hace las dos cosas: conecta el túnel y, si el proxy no estaba
 activo, lo arranca solo.
 
-```
-Chrome/Edge  --127.0.0.1:tunel-->  Telefono :4096  -->  OpenCode
-                                                          |
-                                                          v
-                                       PC :8888 (proxy) --> VPN --> proveedor
+```mermaid
+flowchart LR
+    subgraph PC["🖥️ PC con Windows"]
+        Chrome["Chrome / Edge"]
+        Tunnel["Túnel local<br/>127.0.0.1"]
+        Folder["Carpeta del PC"]
+        Proxy["Proxy VPN<br/>:8888"]
+    end
+
+    subgraph Phone["📱 Teléfono con AntiGem"]
+        Connector["Conector<br/>:4096"]
+        OpenCode["OpenCode"]
+        Relay["Relay<br/>127.0.0.1:8898"]
+    end
+
+    VPN["🔒 VPN del PC"]
+    Provider["Proveedor del modelo"]
+
+    Chrome -->|"Wi-Fi + clave"| Tunnel
+    Tunnel --> Connector
+    Chrome <-->|"API de archivos"| Folder
+    Connector --> OpenCode
+    OpenCode --> Relay
+    Relay -->|"HTTPS CONNECT"| Proxy
+    Proxy --> VPN
+    VPN --> Provider
 ```
 
 ## Requisitos
