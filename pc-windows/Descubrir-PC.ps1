@@ -48,14 +48,15 @@ foreach ($local in $ips) {
         if (Probar-PuertoRemoto $cand $Puerto $Timeout) {
             $salud = Probar-SaludRemota $cand $Puerto
             if ($salud -and $salud.conector -eq $true) {
+                $version = if ($salud.version) { $salud.version } else { "?" }
+                $opencode = if ($salud.opencode -eq $true) { "si" } else { "no" }
                 $encontrados += [pscustomobject]@{
                     IP = $cand
                     Puerto = $Puerto
-                    Version = if ($datos.version) { $datos.version } else { "?" }
-                    OpenCode = if ($salud.opencode -eq $true) { "si" } else { "no" }
-                    Clave = if ($salud.clave) { $salud.clave } else { "-" }
+                    Version = $version
+                    OpenCode = $opencode
                 }
-                Write-Host "  Encontrado: $cand:$Puerto  (version $($encontrados[-1].Version), OpenCode: $($encontrados[-1].OpenCode))" -ForegroundColor Green
+                Write-Host "  Encontrado: $cand`:$Puerto  (version $version, OpenCode: $opencode)" -ForegroundColor Green
             }
         }
     }

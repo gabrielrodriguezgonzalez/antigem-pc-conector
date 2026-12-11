@@ -24,6 +24,10 @@ una clave antes de dejar entrar y ofrece una interfaz propia con:
 - **Repo**: repositorio público en GitHub creado solo, con el nombre del
   proyecto, y subida automática.
 - **PC**: vincula una carpeta real de Windows y sincroniza en ambos sentidos.
+- **Arranque automático**: se registra como MCP y se inicia solo al abrir
+  AntiGem, sin pasar por el terminal.
+- **Auto-descubrimiento**: el lanzador del PC busca el teléfono en la Wi-Fi y,
+  si lo encuentra, no hay que escribir la IP.
 
 ---
 
@@ -110,7 +114,9 @@ No copies `config.json`: contiene la clave y no se necesita en el PC.
 
 Abre **`Conectar-PC.bat`** con doble clic.
 
-- La primera vez te pide la **IP del teléfono** y la guarda en `telefono.txt`.
+- **Auto-descubrimiento:** busca el teléfono solo en la Wi-Fi (puerto `4096`).
+  Si lo encuentra, usa su IP automáticamente. Si no, te pide la **IP del
+  teléfono** y la guarda en `telefono.txt`.
 - Comprueba que el teléfono responde.
 - **Arranca solo `Iniciar-Proxy-VPN.bat`** si el proxy no estaba ya activo, y
   espera a que responda en el puerto `8888`. Deja esa ventana abierta: es la
@@ -122,6 +128,11 @@ Abre **`Conectar-PC.bat`** con doble clic.
 - Si Windows muestra un aviso de SmartScreen, pulsa **Más información →
   Ejecutar de todas formas**. Son archivos de texto; puedes abrirlos con
   Notepad para ver lo que hacen.
+
+Si quieres ver qué dispositivos hay en la red antes de conectar, abre
+**`Descubrir-PC.bat`**: escanea la Wi-Fi y lista los teléfonos con el conector
+activo. Para ver el estado de todo (túnel, conector, proxy e IP de salida), abre
+**`Estado-PC.bat`**.
 
 En el navegador aparece la pantalla de entrada. Escribe la clave del teléfono.
 La sesión dura **30 días**, así que no la pide cada vez.
@@ -223,9 +234,9 @@ Reglas:
 3. Escribe la clave en el navegador (la primera vez de cada 30 días).
 4. Elige el proyecto y trabaja.
 
-Si el teléfono cambia de IP (por ejemplo, al reiniciar el router), ejecuta
-`bash estado.sh`, borra `pc-windows/telefono.txt` y vuelve a abrir el lanzador
-para escribir la IP nueva. También puedes arrancar directamente con una IP:
+Si el teléfono cambia de IP (por ejemplo, al reiniciar el router), no hace falta
+tocar nada: al abrir `Conectar-PC.bat` la busca sola en la Wi-Fi. Si prefieres
+fijarla a mano:
 
 ```
 Conectar-PC.bat -Ip 10.0.0.5
@@ -234,6 +245,10 @@ Conectar-PC.bat -Ip 10.0.0.5
 `telefono.txt` acepta varias direcciones (una por línea o separadas por
 comas); el lanzador prueba todas hasta que una responda. Es útil cuando el
 teléfono tiene Wi-Fi y VPN a la vez.
+
+Para una vista rápida del estado sin conectar: **`Estado-PC.bat`**. Para
+comprobar que los scripts y el parseo funcionan tras copiar la carpeta al PC:
+**`smoke-tests.bat`**.
 
 ---
 
@@ -378,7 +393,9 @@ el proxy es otro programa.
    ```
 
    Apunta la **dirección**. Esa IP de salida tiene que ser **distinta** de la de
-   tu casa: es la de la VPN.
+   tu casa: es la de la VPN. En una Wi-Fi compartida, arranca el proxy con
+   clave: `Iniciar-Proxy-VPN.bat -Clave auto` (la genera, la guarda en
+   `proxy-vpn-clave.txt` y la muestra; pásala luego al teléfono).
 6. Comprueba con **`Comprobar-PIA-Proxy.bat -IpCasa TU-IP-DE-CASA`**. La primera
    vez guarda la IP de casa en `ip-casa.txt` y ya no hay que repetirla. Debe
    decir `RESULTADO: OK. El proxy sale por la VPN.`
@@ -475,6 +492,17 @@ Prueba el conector en local, cada dirección (Wi-Fi y VPN), la salida a GitHub,
 la sesión de `gh` y los repositorios de los proyectos. Al final indica qué
 revisar si algo falla.
 
+En el PC:
+
+```
+Estado-PC.bat
+smoke-tests.bat
+```
+
+`Estado-PC.bat` muestra en una sola vista el túnel, el conector, el proxy y la
+IP de salida. `smoke-tests.bat` valida el parseo de direcciones, los puertos y
+la salud del conector/proxy.
+
 ---
 
 ## Seguridad
@@ -487,13 +515,17 @@ revisar si algo falla.
   Wi-Fi pública o compartida con desconocidos.
 - El túnel del PC escucha **solo en `127.0.0.1`**: no se puede alcanzar desde
   fuera del PC. Reenvía al teléfono; no guarda nada.
+- El **proxy VPN** del PC escucha solo en `127.0.0.1` y en la IP de tu red
+  local (no en todas las interfaces). Si lo usas en una Wi-Fi compartida,
+  ponle clave con `Iniciar-Proxy-VPN.bat -Clave auto`; sin clave muestra un
+  aviso en rojo.
 - El repositorio de GitHub es **público** por diseño. No subas secretos: usa
   `.env` y asegúrate de que está en `.gitignore`.
 - Para cambiar la clave: edita `config.json`, pon otra en `"clave"`, y reinicia
   con `bash detener.sh && bash iniciar.sh`. Se cierran las sesiones del PC.
 - Para cambiar el puerto: edita `"puerto"` en `config.json`, reinicia, y
-  actualiza `pc-windows/puerto.txt` (o borra `telefono.txt` y vuelve a abrir el
-  lanzador).
+  actualiza `pc-windows/puerto.txt` (o vuelve a abrir el lanzador con
+  `-Ip IP:PUERTO`).
 - Para cerrar la sesión del PC: abre `http://IP:4096/__logout`.
 
 ---
@@ -508,6 +540,15 @@ revisar si algo falla.
   Desactívalo.
 - AntiGem debe seguir abierto y el conector iniciado (`bash estado.sh`).
 - Comprueba la IP actual con `bash estado.sh`; si cambió, actualízala.
+
+### El auto-descubrimiento no encuentra el teléfono
+
+- Abre **`Descubrir-PC.bat`** para ver si aparece; si aparece, conecta con
+  `Conectar-PC.bat -Ip IP-ENCONTRADA`.
+- El escaneo rápido mira el gateway y los rangos `.2-.40` y `.200-.254`. Si tu
+  router reparte IPs fuera de esos rangos, escribe la IP a mano.
+- En una red grande o con muchos dispositivos, el escaneo puede tardar; el
+  lanzador sigue funcionando si escribes la IP directamente.
 - Si hay **VPN**, mira la sección [Con VPN](#6-con-vpn): el teléfono y el PC
   deben poder verse (misma Wi-Fi o misma VPN), y la VPN del PC no debe
   bloquear la red local.
@@ -611,14 +652,15 @@ PowerShell**.
 | `config.json` | Se crea solo: puerto, clave, carpetas, repos, `proyectosRaiz` y `modelo`. **No compartir.** |
 | `proxy-modelos.json` | Se crea con `usar-proxy.sh`: PC, puerto y clave del proxy. **No compartir.** |
 | `pc-windows/Conectar-PC.bat` | Lanzador para Windows. |
-| `pc-windows/Conectar-PC.ps1` | Comprueba el teléfono, arranca el túnel local y el proxy VPN si hace falta. |
-| `pc-windows/Tunel-PC.ps1` | Túnel TCP `127.0.0.1` → teléfono (sin instalar nada). |
+| `pc-windows/Conectar-PC.ps1` | Busca el teléfono (auto-descubrimiento), arranca el túnel local y el proxy VPN si hace falta. |
+| `pc-windows/Common.ps1` | Funciones compartidas: puertos, salud, proxy, direcciones, limpieza y descubrimiento LAN. |
+| `pc-windows/Tunel-PC.ps1` | Túnel TCP `127.0.0.1` → teléfono (sin instalar nada), con log. |
 | `pc-windows/Desconectar-PC.bat` | Cierra el túnel local. |
 | `pc-windows/Iniciar-Proxy-VPN.bat` | Arranca el proxy de modelos por la VPN (Windows). |
 | `pc-windows/Detener-Proxy-VPN.bat` | Para ese proxy. |
 | `pc-windows/Comprobar-PIA-Proxy.bat` | Dice si el proxy sale por la VPN (sirve con PIA, AdGuard, etc.). |
 | `pc-windows/Desactivar-SplitTunnel.bat` | Apaga (o enciende con `-Activar`) el Split Tunnel de PIA con `piactl`. |
-| `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro; no instala nada. |
+| `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro, con clave opcional, escucha en LAN y log. |
 | `pc-windows/Descubrir-PC.bat` | Escanea la Wi-Fi y lista teléfonos con el conector activo (evita escribir IP). |
 | `pc-windows/Estado-PC.bat` | Vista única de diagnóstico: túnel, conector, proxy, IP de salida. |
 | `pc-windows/smoke-tests.bat` | Pruebas básicas de parseo, puertos y salud (validar tras copiar al PC). |
@@ -652,6 +694,11 @@ PowerShell**.
 10. Si se activa el modo proxy, un relay en `127.0.0.1:8898` recibe el HTTPS del
     agente y lo reenvía con `CONNECT` al proxy del PC, que sale por su VPN. Si
     el PC no responde, el relay conecta directo.
+11. El conector se registra como servidor MCP local (`antigem_pc_conector`):
+    AntiGem lo arranca solo al abrir la app y él levanta el conector y el relay.
+12. Si el lanzador del PC no tiene una IP guardada, escanea la Wi-Fi (gateway y
+    rangos comunes) buscando el puerto `4096` con `__health`, y usa el primer
+    teléfono que responda.
 
 ### ¿Por qué el túnel en el PC?
 
