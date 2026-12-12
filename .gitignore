@@ -8,6 +8,21 @@ proxy-modelos.log.1
 mcp-conector.log
 .iniciar.lock/
 
+# Secretos y artefactos que nunca deben subir al repositorio
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.zip
+*.tar.gz
+node_modules/
+coverage/
+*.log
+*.log.*
+
 # Pruebas locales
 ocweb/
 ocweb2/

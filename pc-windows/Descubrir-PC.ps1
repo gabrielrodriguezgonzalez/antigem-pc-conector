@@ -28,38 +28,19 @@ Write-Host ""
 Write-Host "  Escaneando Wi-Fi en el puerto $Puerto (puede tardar unos segundos)…"
 Write-Host ""
 
+$telefonos = @(Buscar-TelefonosEnLAN $Puerto $Timeout)
 $encontrados = @()
-$ips = Obtener-IpsLAN
-
-foreach ($local in $ips) {
-    $partes = $local.IP.Split('.')
-    if ($partes.Length -ne 4) { continue }
-    $base = "$($partes[0]).$($partes[1]).$($partes[2])"
-
-    $rango = @()
-    $rango += "$base.1"   # gateway
-    for ($i = 2; $i -le 40; $i++) { $rango += "$base.$i" }
-    for ($i = 200; $i -le 254; $i++) { $rango += "$base.$i" }
-
-    foreach ($cand in $rango) {
-        if ($cand -eq $local.IP) { continue }
-        if ($encontrados.IP -contains $cand) { continue }
-
-        if (Probar-PuertoRemoto $cand $Puerto $Timeout) {
-            $salud = Probar-SaludRemota $cand $Puerto
-            if ($salud -and $salud.conector -eq $true) {
-                $version = if ($salud.version) { $salud.version } else { "?" }
-                $opencode = if ($salud.opencode -eq $true) { "si" } else { "no" }
-                $encontrados += [pscustomobject]@{
-                    IP = $cand
-                    Puerto = $Puerto
-                    Version = $version
-                    OpenCode = $opencode
-                }
-                Write-Host "  Encontrado: $cand`:$Puerto  (version $version, OpenCode: $opencode)" -ForegroundColor Green
-            }
-        }
+foreach ($t in $telefonos) {
+    $salud = $t.Salud
+    $version = if ($salud.version) { $salud.version } else { "?" }
+    $opencode = if ($salud.opencode -eq $true) { "si" } else { "no" }
+    $encontrados += [pscustomobject]@{
+        IP = $t.IP
+        Puerto = $t.Puerto
+        Version = $version
+        OpenCode = $opencode
     }
+    Write-Host "  Encontrado: $($t.IP):$($t.Puerto)  (version $version, OpenCode: $opencode)" -ForegroundColor Green
 }
 
 Write-Host ""

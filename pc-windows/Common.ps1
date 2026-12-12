@@ -124,22 +124,20 @@ function Probar-SaludRemota([string]$ip, [int]$puerto) {
     return $null
 }
 
-function Buscar-TelefonoEnLAN([int]$puerto = 4096, [int]$msTimeout = 250) {
+function Buscar-TelefonosEnLAN([int]$puerto = 4096, [int]$msTimeout = 250) {
     $ips = Obtener-IpsLAN
     $candidatas = New-Object System.Collections.ArrayList
 
     foreach ($local in $ips) {
-        $partes = $local.IP.Split('.')
+        $partes = $local.IP.Split(".")
         if ($partes.Length -ne 4) { continue }
         $base = "$($partes[0]).$($partes[1]).$($partes[2])"
         $prefix = $local.Prefix
         if ($prefix -lt 1 -or $prefix -gt 30) { $prefix = 24 }
 
-        # Gateway (.1) - es comun que el telefono este cerca.
+        # Gateway (.1) y un rango reducido (~80 IPs) para que el barrido sea corto.
         $cand = "$base.1"
         if ($cand -ne $local.IP -and -not $candidatas.Contains($cand)) { [void]$candidatas.Add($cand) }
-
-        # Rango reducido para que el escaneo sea rapido (~80 IPs max).
         for ($i = 2; $i -le 40; $i++) {
             $cand = "$base.$i"
             if ($cand -ne $local.IP -and -not $candidatas.Contains($cand)) { [void]$candidatas.Add($cand) }
@@ -155,13 +153,67 @@ function Buscar-TelefonoEnLAN([int]$puerto = 4096, [int]$msTimeout = 250) {
         $candidatas = $candidatas | Select-Object -First $maxCandidatas
     }
 
-    foreach ($cand in $candidatas) {
-        if (Probar-PuertoRemoto $cand $puerto $msTimeout) {
-            $salud = Probar-SaludRemota $cand $puerto
-            if ($salud -and $salud.conector -eq $true) {
-                return @{ IP = $cand; Puerto = $puerto; Salud = $salud }
+    $encontrados = New-Object System.Collections.ArrayList
+    $lista = @($candidatas)
+    $tamanoLote = 24
+    try {
+        for ($i = 0; $i -lt $lista.Count; $i += $tamanoLote) {
+            $fin = [Math]::Min($i + $tamanoLote - 1, $lista.Count - 1)
+            $grupo = @($lista[$i..$fin])
+            $clientes = New-Object System.Collections.ArrayList
+            $tareas = New-Object System.Collections.ArrayList
+
+            foreach ($cand in $grupo) {
+                $c = New-Object System.Net.Sockets.TcpClient
+                [void]$clientes.Add($c)
+                try { [void]$tareas.Add($c.ConnectAsync($cand, $puerto)) }
+                catch { [void]$tareas.Add($null) }
+            }
+
+            $validas = @($tareas | Where-Object { $_ -ne $null })
+            if ($validas.Count -gt 0) {
+                try {
+                    [void][System.Threading.Tasks.Task]::WaitAll(
+                        [System.Threading.Tasks.Task[]]$validas, $msTimeout)
+                } catch { }
+            }
+
+            for ($j = 0; $j -lt $grupo.Count; $j++) {
+                $abierta = $false
+                try {
+                    $t = $tareas[$j]
+                    if ($t -ne $null -and
+                        $t.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion) {
+                        $abierta = $true
+                    }
+                } catch { }
+                try { $clientes[$j].Close() } catch { }
+
+                if ($abierta) {
+                    $cand = $grupo[$j]
+                    $salud = Probar-SaludRemota $cand $puerto
+                    if ($salud -and $salud.conector -eq $true) {
+                        [void]$encontrados.Add(@{ IP = $cand; Puerto = $puerto; Salud = $salud })
+                    }
+                }
+            }
+        }
+    } catch {
+        # Si falla el modo paralelo, se usa el barrido secuencial de siempre.
+        foreach ($cand in $lista) {
+            if (Probar-PuertoRemoto $cand $puerto $msTimeout) {
+                $salud = Probar-SaludRemota $cand $puerto
+                if ($salud -and $salud.conector -eq $true) {
+                    [void]$encontrados.Add(@{ IP = $cand; Puerto = $puerto; Salud = $salud })
+                }
             }
         }
     }
+    return @($encontrados)
+}
+
+function Buscar-TelefonoEnLAN([int]$puerto = 4096, [int]$msTimeout = 250) {
+    $todos = @(Buscar-TelefonosEnLAN $puerto $msTimeout)
+    if ($todos.Count -gt 0) { return $todos[0] }
     return $null
 }

@@ -49,7 +49,7 @@ echo "  Servidor: $BASE"
 echo "  Modelo:   ${MODELO:-el de la sesion}"
 
 # 1. El conector responde?
-if ! curl -s -m 4 -o /dev/null "$BASE/__health"; then
+if ! curl -s --noproxy '*' -m 4 -o /dev/null "$BASE/__health"; then
   echo ""
   echo "  El conector no responde. Arrancalo con: bash iniciar.sh"
   echo "$LINEA"
@@ -58,10 +58,10 @@ fi
 
 # 2. Entrar y crear una sesion de prueba.
 DESTINO="$(printf '%s' "$PRIMERA" | "$NODE" -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(encodeURIComponent(d)))')"
-curl -s -m 6 -c "$COOKIE" -d "clave=$CLAVE&destino=$DESTINO" "$BASE/__login" -o /dev/null
+curl -s --noproxy '*' -m 6 -c "$COOKIE" -d "clave=$CLAVE&destino=$DESTINO" "$BASE/__login" -o /dev/null
 
 SESION="$("$NODE" -e 'process.stdout.write("")')"
-RESPUESTA="$(curl -s -m 20 -b "$COOKIE" -H 'content-type: application/json' \
+RESPUESTA="$(curl -s --noproxy '*' -m 20 -b "$COOKIE" -H 'content-type: application/json' \
   -d '{"title":"prueba-modelo-cli"}' "$BASE/api/session" 2>/dev/null)"
 SESION="$(printf '%s' "$RESPUESTA" | "$NODE" -e '
   let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
@@ -81,7 +81,7 @@ echo "  Sesion:   $SESION"
 echo ""
 echo "  Enviando \"Responde solo: OK\"..."
 
-curl -s -m 120 -b "$COOKIE" -H 'content-type: application/json' \
+curl -s --noproxy '*' -m 120 -b "$COOKIE" -H 'content-type: application/json' \
   -d '{"text":"Responde solo: OK"}' \
   "$BASE/api/session/$SESION/prompt" -o /dev/null 2>/dev/null
 
@@ -90,7 +90,7 @@ TEXTO=""
 ERROR=""
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
   sleep 2
-  DATOS="$(curl -s -m 10 -b "$COOKIE" "$BASE/api/session/$SESION/message?limit=10&order=asc" 2>/dev/null)"
+  DATOS="$(curl -s --noproxy '*' -m 10 -b "$COOKIE" "$BASE/api/session/$SESION/message?limit=10&order=asc" 2>/dev/null)"
   ANALISIS="$(printf '%s' "$DATOS" | "$NODE" -e '
     let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
       try {
@@ -115,7 +115,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 
 # Limpiar la sesion de prueba.
-curl -s -m 8 -b "$COOKIE" -X DELETE "$BASE/api/session/$SESION" -o /dev/null 2>/dev/null
+curl -s --noproxy '*' -m 8 -b "$COOKIE" -X DELETE "$BASE/api/session/$SESION" -o /dev/null 2>/dev/null
 rm -f "$COOKIE"
 
 echo ""

@@ -27,11 +27,12 @@ fi
 DATOS="$("$NODE" -e '
   try {
     const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    console.log((c.activo ? "1" : "0") + " " + (c.pc || "") + " " + (c.clave ? "1" : "0"));
-  } catch { console.log("0  0"); }
+    console.log((c.activo ? "1" : "0") + " " + (c.pc || "") + " " + (c.clave || ""));
+  } catch { console.log("0  "); }
 ' "$CONFIG" 2>/dev/null)"
 ACTIVO="$(echo "$DATOS" | cut -d' ' -f1)"
 PCURL="$(echo "$DATOS" | cut -d' ' -f2)"
+CLAVE="$(echo "$DATOS" | cut -d' ' -f3-)"
 
 echo "  Modo:    $([ "$ACTIVO" = "1" ] && echo activo || echo desactivado)"
 echo "  PC:      ${PCURL:-sin configurar}"
@@ -45,7 +46,7 @@ if [ -z "$PCURL" ]; then
 fi
 
 # 1. Relay local.
-RELAY="$(curl -s -m 3 "http://127.0.0.1:8898/__estado" 2>/dev/null || true)"
+RELAY="$(curl -s --noproxy '*' -m 3 "http://127.0.0.1:8898/__estado" 2>/dev/null || true)"
 if [ -z "$RELAY" ]; then
   echo "  RESULTADO: el relay local no esta corriendo."
   echo "  Arrancalo con: bash iniciar.sh"
@@ -65,9 +66,14 @@ echo "  IP directa del telefono:  ${DIRECTA:-no disponible}"
 VIA="$(curl -s -x http://127.0.0.1:8898 -m 20 https://api.ipify.org 2>/dev/null || true)"
 echo "  IP a traves del relay:    ${VIA:-no disponible}"
 
-# 4. IP que declara el propio PC (su salida con VPN).
+# 4. IP que declara el propio PC (su salida con VPN). Desde la LAN hace falta
+#    la clave; los scripts del propio PC entran por loopback sin clave.
 PCIP=""
-INFO="$(curl -s --noproxy '*' -m 5 "$PCURL/__proxyinfo" 2>/dev/null || true)"
+if [ -n "$CLAVE" ]; then
+  INFO="$(curl -s --noproxy '*' -m 5 -u "antigem:$CLAVE" "$PCURL/__proxyinfo" 2>/dev/null || true)"
+else
+  INFO="$(curl -s --noproxy '*' -m 5 "$PCURL/__proxyinfo" 2>/dev/null || true)"
+fi
 if [ -n "$INFO" ]; then
   PCIP="$(printf '%s' "$INFO" | "$NODE" -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{console.log(JSON.parse(d).salida||"")}catch{}})')"
 fi

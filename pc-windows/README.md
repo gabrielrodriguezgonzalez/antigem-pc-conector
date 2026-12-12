@@ -105,17 +105,23 @@ Iniciar-Proxy-VPN.bat -Puerto 8888
 Iniciar-Proxy-VPN.bat -Clave "algo"
 Iniciar-Proxy-VPN.bat -Clave auto
 Iniciar-Proxy-VPN.bat -Escuchar 192.168.1.102
+Iniciar-Proxy-VPN.bat -Hosts "api.openai.com,*.anthropic.com"
 Iniciar-Proxy-VPN.bat -Log no
 ```
 
 - **`-Ip`**: IP del teléfono. También acepta `http://IP:PUERTO`.
 - **`-Puerto`**: puerto del proxy en el PC (por defecto `8888`).
-- **`-Clave`**: clave del proxy. `-Clave auto` genera una, la guarda en
-  `proxy-vpn-clave.txt` y la muestra. Después hay que pasarla al teléfono:
-  `bash usar-proxy.sh IP-DEL-PC 8888 CLAVE`.
+- **`-Clave`**: clave del proxy. `-Clave auto` genera una de 20 caracteres con
+  el RNG criptográfico de Windows, la guarda en `proxy-vpn-clave.txt` y la
+  muestra. Después hay que pasarla al teléfono:
+  `bash usar-proxy.sh IP-DEL-PC 8888 CLAVE`. `Comprobar-PIA-Proxy.bat` lee esa
+  clave sola para atravesar el proxy.
 - **`-Escuchar`**: IP donde escucha el proxy. Por defecto escucha solo en
   `127.0.0.1` y en la IP de la red local. `-Escuchar 0.0.0.0` abre todas las
   interfaces (no recomendado en Wi-Fi compartida).
+- **`-Hosts`**: lista separada por comas de dominios permitidos. Si se indica,
+  el proxy solo deja pasar esos hosts y sus subdominios (`*.dominio.com`). Útil
+  para limitar el proxy a las APIs de modelos.
 - **`-Log`**: archivo de registro (por defecto `proxy-vpn.log`, rota a 2 MB).
   `-Log no` lo desactiva.
 
@@ -125,6 +131,11 @@ Iniciar-Proxy-VPN.bat -Log no
   loopback y en la IP de la red local.
 - Si arranca **sin clave**, muestra un aviso en rojo. En una Wi-Fi compartida
   usa `-Clave auto` (o una clave propia).
+- Límites del proxy: **200 conexiones** a la vez, **15 s** para enviar la
+  cabecera y bloqueo temporal de una IP tras **8 claves incorrectas**. Las
+  conexiones que sobran reciben `503`.
+- `/__proxyinfo` solo responde sin clave a procesos del **propio PC**
+  (loopback); desde la LAN pide la clave del proxy.
 - El túnel del PC escucha solo en `127.0.0.1`; ningún otro equipo puede usarlo.
 - El firewall de Windows solo permite el puerto del proxy en redes privadas.
 
@@ -165,4 +176,4 @@ despues de copiar la carpeta al PC.
 
 ## Versión
 
-Paquete Windows `v1.1` (visible en el arranque del proxy).
+Paquete Windows `v1.2.0` (visible en el arranque del proxy).

@@ -315,382 +315,38 @@ Para una vista rápida del estado sin conectar: **`Estado-PC.bat`**. Para
 comprobar que los scripts y el parseo funcionan tras copiar la carpeta al PC:
 **`smoke-tests.bat`**.
 
----
+## 6. Con VPN y modelos
 
-## 6. Con VPN
+El conector esta pensado para funcionar con una VPN **en el telefono** o **en
+el PC**, sin abrir puertos ni crear tuneles hacia Internet. Hay dos caminos:
 
-El conector está pensado para funcionar con una VPN **en el teléfono** o **en
-el PC**, sin abrir puertos ni crear túneles hacia Internet.
+- **VPN en el telefono** y la red local fuera de ella: los modelos salen por
+  la VPN del telefono y el PC entra por la Wi-Fi.
+- **Telefono sin VPN** y **modelos por la VPN del PC**: el telefono mantiene
+  su Wi-Fi normal y las peticiones a los modelos salen por el proxy `:8888`
+  del PC.
 
-### VPN en el teléfono (servidor o cliente)
-
-- El conector escucha en **todas** las interfaces, así que también responde en
-  la dirección de la VPN.
-- Al iniciar, y en `bash estado.sh`, verás cada dirección con su etiqueta:
-  `wlan0` (Wi-Fi/LAN) y `tun0`/`wg0` **`(VPN)`**.
-- Si el PC **no** está dentro de esa VPN, usa la dirección de la Wi-Fi. Si el
-  PC **sí** está dentro (por ejemplo, ambos conectados a la misma VPN o al
-  punto de acceso del teléfono), usa la dirección `(VPN)`.
-- Un modelo gratuito puede dejar de estar disponible si la VPN cambia de país:
-  elige **Big Pickle** en el selector (ver más abajo).
-
-#### Si otro dispositivo no carga la página (VPN en el teléfono)
-
-Algunas VPN de túnel completo (por ejemplo **AdGuard VPN**) meten también las
-respuestas dirigidas a la red local dentro del túnel. El puerto escucha y la
-Wi-Fi funciona, pero el otro dispositivo nunca recibe la respuesta. La propia
-interfaz del conector muestra entonces un **aviso rojo** con la dirección y el
-arreglo, y `bash estado.sh` lo resume así:
-
-```
-AVISO: la VPN desvia el trafico hacia 10.222.65.223 (wlan1).
-```
-
-Soluciones, de la más recomendable a la más simple:
-
-1. **Quitar la puerta de enlace de las rutas VPN** (lo más rápido y mantiene
-   la VPN activa para todo lo demás):
-   - AdGuard VPN → engranaje → **General** → **Avanzado** → **Opciones de bajo
-     nivel** → desactiva **Incluir puerta de enlace Wi-Fi en rutas VPN**.
-   - Esa opción es la que mete también el tráfico de tu Wi-Fi (el router y los
-     equipos vecinos) dentro del túnel. Desactivada, la VPN sigue saliendo a
-     Internet pero la red local va directa.
-2. **Excluir la red local de la VPN** si tu app lo permite:
-   - AdGuard VPN → **Avanzado → Opciones de bajo nivel** → **Rangos de IPv4
-     excluidos de la VPN** → añade `192.168.1.0/24` (o `192.168.0.0/16` para
-     cualquier red doméstica).
-   - Añade también **Rangos de IPv6 excluidos de la VPN** si usas IPv6.
-3. **Excluir solo AntiGem** (AdGuard VPN → **Exclusiones** → **Aplicaciones** →
-   **Añadir aplicación** → **AntiGem**). Ojo: AdGuard muestra *“Exclusiones no
-   están disponibles en el modo Integrado”*. Si te sale ese mensaje, cambia en
-   **Ajustes → Modo de funcionamiento** al **modo VPN**, que es el que permite
-   exclusiones por aplicación.
-4. **Desactivar la VPN** mientras usas el conector desde otros dispositivos.
-   Si tienes activado **Bloquear conexiones sin VPN** (kill switch), también
-   impide el acceso a la red local: desactívalo en Ajustes de Android → Red →
-   VPN → AdGuard VPN.
-
-Prueba rápida en el terminal del teléfono: `ping -c 1 192.168.1.1` (la puerta
-de enlace de tu Wi-Fi). Si pierde el 100 %, la VPN está bloqueando la red
-local y ningún otro equipo podrá entrar hasta excluir AntiGem o apagar la VPN.
-
-La dirección que se usa en ese caso es siempre la de la **Wi-Fi o el punto de
-acceso** (por ejemplo `http://10.222.65.185:4096`), nunca la `198.18.0.1` de
-la VPN: esa solo la alcanzan equipos dentro de la misma VPN.
-
-### VPN en el otro dispositivo y los modelos
-
-La página se abre desde el otro dispositivo, pero **las peticiones a los
-modelos las hace el teléfono**. El navegador solo envía el texto al conector;
-quien llama al proveedor del modelo es OpenCode, dentro del teléfono. Por eso:
-
-- La VPN del **otro dispositivo** no cambia nada de los modelos: el proveedor
-  ve la IP del teléfono, no la del PC.
-- Sin VPN en el teléfono, un modelo restringido por país responde
-  `403 This model is not available in your country` aunque el otro equipo esté
-  conectado y con su VPN encendida.
-
-Para tener **las dos cosas a la vez** hay dos caminos:
-
-1. **VPN encendida en el teléfono** y la red local fuera de ella. Es el camino
-   recomendado y no necesita nada más: los modelos salen por la VPN del
-   teléfono y el otro dispositivo entra por la Wi-Fi. Aplica el punto 1 o 2 de
-   arriba (`Incluir puerta de enlace Wi-Fi en rutas VPN` desactivado, o
-   `Rangos de IPv4 excluidos de la VPN` con `192.168.1.0/24`). Comprueba con
-   `bash probar-lan.sh` (debe decir LISTO) y `bash probar-modelo.sh` (debe
-   responder OK).
-2. **Teléfono sin VPN** y enviar el tráfico de los modelos a través de la VPN
-   del otro dispositivo. Ese es el modo **Modelos por la VPN del PC**, ya
-   incluido para Windows (ver justo abajo). Es la única forma de que el teléfono
-   siga sin VPN y los modelos salgan por el país del PC.
-
-### Modelos por la VPN del PC (Windows + PIA o AdGuard VPN)
-
-Así el teléfono queda **sin VPN** (la Wi-Fi funciona normal) y las peticiones a
-los modelos salen por la **VPN del PC**. El recorrido es:
-
-```
-PC (Chrome) --Wi-Fi--> Teléfono :4096 --> OpenCode --> relay 127.0.0.1:8898
-                                                              |
-                                                              v
-                                          PC :8888 (proxy) --> VPN del PC --> proveedor
-```
-
-El relay del teléfono intenta el PC y, si no está encendido, **sale directo**
-para no dejar al agente sin modelos.
-
-Sirve cualquier VPN de escritorio para Windows: **PIA**, **AdGuard VPN**, etc.
-Lo que no sirve es la **extensión del navegador**: solo protege al navegador, y
-el proxy es otro programa.
-
-#### En el PC (una vez)
-
-1. Instala y **conecta** la app de escritorio de la VPN (PIA o AdGuard VPN, con
-   tu cuenta).
-2. Comprueba que usa **modo VPN**, no modo SOCKS5:
-   - AdGuard VPN: **Settings → App settings → Advanced settings → Operating
-     mode → VPN**. En modo SOCKS5 solo enruta las apps que apuntan a su proxy
-     local, y el nuestro no lo hace.
-3. Deja la **red local accesible**:
-   - PIA: **Settings → Network → Allow LAN traffic**.
-   - AdGuard VPN: si el teléfono no llega al puerto 8888, añade la red de casa
-     en **Exclusions → Subnet exclusions** (`192.168.1.0/24`).
-4. Que la VPN **no excluya a Windows PowerShell** (ahí corre el proxy):
-   - PIA: **Split Tunnel desactivado** (Settings → Split Tunnel). Atajo:
-     abre **`Desactivar-SplitTunnel.bat`** como administrador; usa `piactl`, la
-     herramienta que ya trae PIA, y confirma el cambio. Con `-Estado` solo lo
-     consulta y con `-Activar` lo vuelve a encender. Si prefieres mantenerlo,
-     añade `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` a la
-     lista de la VPN.
-   - AdGuard VPN: **Exclusions → Apps** → que **no** esté Windows PowerShell, y
-     modo **general** (VPN para todas las apps), no "solo las de la lista".
-5. Copia la carpeta `pc-windows` (como en la sección del conector) y abre
-   **`Conectar-PC.bat`**: arranca el proxy solo si no estaba, así que no hay
-   que abrir dos programas. Si quieres probar el proxy suelto, abre
-   **`Iniciar-Proxy-VPN.bat`**. Si SmartScreen avisa, **Más información →
-   Ejecutar de todas formas**. La ventana del proxy muestra algo así:
-
-   ```
-   Proxy activo en el puerto 8888.
-     Direccion:  http://192.168.1.100:8888
-   Salida a Internet de este PC: 198.51.100.23
-     (debe ser la IP de la VPN; comprueba que la VPN esta conectada)
-   ```
-
-   Apunta la **dirección**. Esa IP de salida tiene que ser **distinta** de la de
-   tu casa: es la de la VPN. En una Wi-Fi compartida, arranca el proxy con
-   clave: `Iniciar-Proxy-VPN.bat -Clave auto` (la genera, la guarda en
-   `proxy-vpn-clave.txt` y la muestra; pásala luego al teléfono).
-6. Comprueba con **`Comprobar-PIA-Proxy.bat -IpCasa TU-IP-DE-CASA`**. La primera
-   vez guarda la IP de casa en `ip-casa.txt` y ya no hay que repetirla. Debe
-   decir `RESULTADO: OK. El proxy sale por la VPN.`
-7. Firewall: si el `.bat` se abrió como administrador, crea la regla solo. Si
-   no, abre PowerShell como administrador una vez:
-
-   ```powershell
-   netsh advfirewall firewall add rule name="AntiGem Proxy VPN" dir=in action=allow protocol=TCP localport=8888 profile=private
-   ```
-
-
-Deja esa ventana abierta mientras uses los modelos. Para pararlo, ciérrala o
-abre **`Detener-Proxy-VPN.bat`**.
-
-Notas sobre la VPN elegida:
-
-- **PIA** es de pago y deja elegir país (por ejemplo, uno donde el modelo esté
-  disponible). Suele ir bien con `Allow LAN traffic` activado.
-- **AdGuard VPN** también vale. Su plan gratuito da 3 GB al mes: sirve para
-  probar, pero el uso normal de modelos lo agota. En modo VPN enruta todo el
-  equipo, así que el proxy sale por él sin tocar nada más; solo hay que evitar
-  que excluya Windows PowerShell y que bloquee la entrada al puerto 8888.
-- En ambos casos, lo que decide es la **IP de salida del proxy**
-  (`Comprobar-PIA-Proxy.bat` y luego `bash probar-proxy.sh` en el teléfono).
-
-#### En el teléfono (una vez)
-
-```bash
-cd "/storage/emulated/0/Download/AntiGem/PC conector"
-bash usar-proxy.sh 192.168.1.100 8888
-```
-
-Cambia la IP por la que mostró el PC. Si pusiste clave al proxy
-(`Iniciar-Proxy-VPN.bat -Clave "algo"`), añádela al final:
-`bash usar-proxy.sh 192.168.1.100 8888 algo`.
-
-El comando:
-
-- guarda el PC en `proxy-modelos.json` (el relay lo relee solo, sin reiniciar);
-- añade `HTTPS_PROXY` a `~/.zprofile` para que OpenCode use el relay local;
-- arranca el relay si no estaba.
-
-Como OpenCode lee esa variable **al arrancar**, la primera vez hay que **cerrar
-AntiGem del todo y volver a abrirlo**. Después:
-
-```bash
-bash probar-proxy.sh
-bash probar-modelo.sh
-```
-
-`probar-proxy.sh` debe terminar en **OK** y mostrar la IP pública del PC. Si
-dice que el relay sale directo, el proxy del PC no está respondiendo (ventana
-cerrada, firewall o PIA bloqueando la LAN).
-
-#### Uso diario y apagado
-
-- Abre primero `Conectar-PC.bat` en el PC: arranca el proxy solo si no estaba.
-- Si el PC está apagado, el relay sale directo solo: no hay que tocar nada, pero
-  un modelo restringido por país puede volver a dar `403`. Además recuerda 30 s
-  que el PC no responde para no esperar en cada petición.
-- El relay arranca solo con el conector (MCP) al abrir AntiGem, o con el bloque
-  de `~/.zprofile` si abres un terminal: el agente nunca se queda sin salida al
-  reiniciar la app.
-- Para dejar de usar el proxy **ya mismo**: `bash quitar-proxy.sh` (el relay sale
-  directo al instante).
-- Para quitarlo del todo (variable incluida): `bash quitar-proxy.sh --todo` y
-  reinicia AntiGem una vez. El conector puede seguir arrancado.
-- Si cambia la IP del PC, repite `bash usar-proxy.sh IP-NUEVA 8888`.
-
-> El proxy del PC **no se abre a Internet**: solo escucha en tu Wi-Fi. Aun así,
-> si la Wi-Fi es compartida, ponle clave. El relay del teléfono escucha solo en
-> `127.0.0.1`, así que ningún otro equipo puede usarlo.
-
-### VPN en el PC (cliente)
-
-- Si la VPN del PC es de **túnel completo**, puede enviar también el tráfico a
-  la red local y el PC dejará de ver al teléfono. Activa el **acceso a la red
-  local** / **split tunneling** en la VPN o apágala mientras usas el conector.
-- La página abierta en `http://127.0.0.1:4096` (el túnel del lanzador) no se
-  ve afectada por la VPN, pero el túnel necesita llegar al teléfono por la
-  Wi-Fi.
-- Si la VPN del PC y la del teléfono son la misma red, pasa la IP de la VPN:
-  `Conectar-PC.bat -Ip 10.0.0.5`.
-
-### Comprobar todo
-
-En el teléfono:
-
-```
-bash probar-vpn.sh
-```
-
-Prueba el conector en local, cada dirección (Wi-Fi y VPN), la salida a GitHub,
-la sesión de `gh` y los repositorios de los proyectos. Al final indica qué
-revisar si algo falla.
-
-En el PC:
-
-```
-Estado-PC.bat
-smoke-tests.bat
-```
-
-`Estado-PC.bat` muestra en una sola vista el túnel, el conector, el proxy y la
-IP de salida. `smoke-tests.bat` valida el parseo de direcciones, los puertos y
-la salud del conector/proxy.
+Los detalles, los ajustes de AdGuard VPN y el modo "modelos por la VPN del
+PC" estan en **[docs/vpn.md](docs/vpn.md)**.
 
 ---
 
-## Seguridad
+## Seguridad y problemas
 
-- La clave protege el acceso. Cualquiera que la tenga y esté en tu Wi-Fi puede
-  controlar OpenCode.
-- **No abras el puerto al internet** ni hagas redirección de puertos en el
-  router. Es solo para tu red local.
-- El tráfico va por **HTTP** dentro de tu Wi-Fi (no HTTPS). No lo uses en una
-  Wi-Fi pública o compartida con desconocidos.
-- El túnel del PC escucha **solo en `127.0.0.1`**: no se puede alcanzar desde
-  fuera del PC. Reenvía al teléfono; no guarda nada.
-- El **proxy VPN** del PC escucha solo en `127.0.0.1` y en la IP de tu red
-  local (no en todas las interfaces). Si lo usas en una Wi-Fi compartida,
-  ponle clave con `Iniciar-Proxy-VPN.bat -Clave auto`; sin clave muestra un
-  aviso en rojo.
-- El repositorio de GitHub es **público** por diseño. No subas secretos: usa
-  `.env` y asegúrate de que está en `.gitignore`.
-- Para cambiar la clave: edita `config.json`, pon otra en `"clave"`, y reinicia
-  con `bash detener.sh && bash iniciar.sh`. Se cierran las sesiones del PC.
-- Para cambiar el puerto: edita `"puerto"` en `config.json`, reinicia, y
-  actualiza `pc-windows/puerto.txt` (o vuelve a abrir el lanzador con
-  `-Ip IP:PUERTO`).
-- Para cerrar la sesión del PC: abre `http://IP:4096/__logout`.
+La clave, el alcance del proxy, el bloqueo de intentos y las soluciones a los
+fallos mas comunes estan en **[docs/problemas.md](docs/problemas.md)**.
 
 ---
 
-## Solución de problemas
+## Calidad y pruebas
 
-### “No se pudo conectar con el teléfono”
-
-- Comprueba que el PC y el teléfono están en la **misma Wi-Fi** (no en una red
-  de invitados).
-- El router puede tener **aislamiento de clientes** (“AP isolation”).
-  Desactívalo.
-- AntiGem debe seguir abierto y el conector iniciado (`bash estado.sh`).
-- Comprueba la IP actual con `bash estado.sh`; si cambió, actualízala.
-
-### El auto-descubrimiento no encuentra el teléfono
-
-- Abre **`Descubrir-PC.bat`** para ver si aparece; si aparece, conecta con
-  `Conectar-PC.bat -Ip IP-ENCONTRADA`.
-- El escaneo rápido mira el gateway y los rangos `.2-.40` y `.200-.254`. Si tu
-  router reparte IPs fuera de esos rangos, escribe la IP a mano.
-- En una red grande o con muchos dispositivos, el escaneo puede tardar; el
-  lanzador sigue funcionando si escribes la IP directamente.
-- Si hay **VPN**, mira la sección [Con VPN](#6-con-vpn): el teléfono y el PC
-  deben poder verse (misma Wi-Fi o misma VPN), y la VPN del PC no debe
-  bloquear la red local.
-- Si hay **VPN en el teléfono**, comprueba que no esté desviando las respuestas
-  a la red local: `bash estado.sh` lo avisa, y la sección
-  [Con VPN](#6-con-vpn) explica cómo excluir AntiGem de la VPN.
-- El firewall del PC normalmente no molesta (el PC solo hace conexiones
-  salientes). Si hace falta, permite Chrome/Edge y PowerShell en redes
-  privadas.
-
-### La pestaña PC dice que el navegador no permite elegir carpetas
-
-- Usa **Chrome o Edge** actualizado.
-- Abre la página con **`Conectar-PC.bat`**, no escribiendo `http://IP:4096` a
-  mano. La API de carpetas solo funciona en `127.0.0.1`/`localhost` o HTTPS.
-- Si el túnel no arrancó, mira la ventana del lanzador: prueba con otro puerto y
-  comprueba que `Tunel-PC.ps1` está junto a `Conectar-PC.ps1`.
-
-### “OpenCode no esta disponible”
-
-Abre **OpenCode dentro de AntiGem** y deja la app abierta. El conector detecta
-el servidor solo cuando está corriendo. Luego recarga la página.
-
-### “La clave no es correcta”
-
-Mira la clave con `bash estado.sh` o en `config.json`. No distingue
-mayúsculas/minúsculas: se guarda en mayúsculas.
-
-### El agente responde “This model is not available in your country”
-
-El modelo elegido no funciona desde el país de la **IP del teléfono** (no
-importa la VPN del dispositivo que abre la página). Para comprobarlo:
-`bash probar-modelo.sh`. Arreglo: enciende la VPN del teléfono y deja la red
-local fuera de ella, como explica la sección [Con VPN](#6-con-vpn); o, si
-prefieres el teléfono sin VPN, activa **Modelos por la VPN del PC** (misma
-sección). También
-puedes abrir el selector de modelo de la barra superior y elegir **Big Pickle**
-(o otro que te funcione); ese modelo se recuerda para las próximas sesiones del
-proyecto. Si quieres cambiar el modelo con el que empiezan todas las sesiones
-nuevas, edita `"modelo"` en `config.json` (formato `proveedor/modelo`) y
-reinicia el conector.
-
-### El repositorio no se crea
-
-- Comprueba en el teléfono que `gh auth status` funciona. Si no, ejecuta
-  `gh auth login`.
-- Si el nombre está ocupado, el conector prueba `<nombre>-2`, `<nombre>-3`,
-  etc., sin cambiar el nombre base.
-- Si ya había un `.git` con otro remoto, se respeta ese remoto en vez de crear
-  otro repositorio.
-- Si la carpeta ya tenía commits locales (por un intento anterior), pulsa otra
-  vez **Crear repositorio público**: ahora reutiliza ese commit y solo crea y
-  sube el repositorio que falte.
-
-### La página carga pero no responde
-
-- Recarga con **Ctrl + F5**.
-- Comprueba que el teléfono no se haya quedado sin Wi-Fi o con otra IP.
-- Reinicia el conector en el teléfono.
-
-### La carpeta del PC no muestra los cambios
-
-- Mantén la pestaña de AntiGem abierta: la sincronización vive en el navegador.
-- Si Chrome pide **Reconectar carpeta**, púlsalo para renovar el permiso.
-- Los archivos de más de 8 MB no se sincronizan; usa el botón **Descargar** o
-  el repositorio.
-
-### “El puerto 4096 ya esta ocupado”
-
-El lanzador prueba automáticamente los puertos 4096 a 4110 y usa el primero
-libre. Si todos están ocupados, cierra el programa que los usa y reintenta.
-
-### Windows bloquea el archivo .bat
-
-Es normal en archivos descargados. Pulsa **Más información → Ejecutar de todas
-formas**, o abre `Conectar-PC.ps1` con el botón derecho → **Ejecutar con
-PowerShell**.
+- `npm test` ejecuta las pruebas de `test/` con `node --test` (rutas seguras,
+  árbol de archivos, caché de hashes y versión).
+- `node --check` valida la sintaxis de todos los módulos.
+- La integración continua (`.github/workflows/ci.yml`) corre lo anterior en
+  Node 20, `shellcheck` sobre los scripts y los `smoke-tests.ps1` en Windows.
+- La versión vive en un solo sitio (`version.mjs` + `package.json`); un test
+  comprueba que coinciden.
 
 ---
 
@@ -700,6 +356,13 @@ PowerShell**.
 | --- | --- |
 | `server.mjs` | Conector en el teléfono: interfaz, archivos, repos y túnel de API. |
 | `ui/` | Interfaz de escritorio (HTML, CSS y JavaScript). |
+| `lib/rutas.mjs` | Rutas seguras: resuelve symlinks y rechaza escapes de la carpeta. |
+| `lib/arbol.mjs` | Árbol de archivos asíncrono con caché de hashes por tamaño y fecha. |
+| `version.mjs` | Versión única del proyecto (un test la compara con `package.json`). |
+| `package.json` | Metadatos, `type: module` y scripts (`start`, `mcp`, `relay`, `test`). |
+| `test/` | Pruebas con `node --test` (rutas, árbol, hashes y versión). |
+| `docs/` | Guías ampliadas: `vpn.md` y `problemas.md`. |
+| `.github/workflows/ci.yml` | Integración continua: Node, `shellcheck` y Windows. |
 | `iniciar.sh` | Arranca el conector en segundo plano (con reinicio automático). |
 | `instalar-mcp.sh` | Registra el conector como MCP de AntiGem (`--estado`, `--quitar`). |
 | `autoarranque.sh` | Instala/quita el arranque automático en `~/.zprofile` (`--estado`, `--quitar`). |
@@ -725,7 +388,7 @@ PowerShell**.
 | `pc-windows/Detener-Proxy-VPN.bat` | Para ese proxy. |
 | `pc-windows/Comprobar-PIA-Proxy.bat` | Dice si el proxy sale por la VPN (sirve con PIA, AdGuard, etc.). |
 | `pc-windows/Desactivar-SplitTunnel.bat` | Apaga (o enciende con `-Activar`) el Split Tunnel de PIA con `piactl`. |
-| `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro, con clave opcional, escucha en LAN y log. |
+| `pc-windows/Proxy-VPN.ps1` | Proxy HTTPS `CONNECT` en PowerShell puro: clave opcional con RNG criptográfico, tope de conexiones, timeouts, bloqueo por IP, lista `-Hosts` y log rotado. |
 | `pc-windows/Descubrir-PC.bat` | Escanea la Wi-Fi y lista teléfonos con el conector activo (evita escribir IP). |
 | `pc-windows/Estado-PC.bat` | Vista única de diagnóstico: túnel, conector, proxy, IP de salida. |
 | `pc-windows/smoke-tests.bat` | Pruebas básicas de parseo, puertos y salud (validar tras copiar al PC). |

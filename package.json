@@ -1,0 +1,17 @@
+{
+  "name": "antigem-pc-conector",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Conector LAN entre AntiGem (telefono) y el PC: interfaz, archivos, GitHub y proxy de modelos por la VPN del PC.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "mcp": "node mcp-conector.mjs",
+    "relay": "node proxy-modelos.mjs",
+    "test": "node --test test/"
+  }
+}

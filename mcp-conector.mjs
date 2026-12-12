@@ -25,6 +25,7 @@ import path from "node:path";
 import http from "node:http";
 import { spawn, execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { VERSION } from "./version.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const LOG = path.join(DIR, "mcp-conector.log");
@@ -282,7 +283,7 @@ async function atender(linea) {
       result: {
         protocolVersion: params.protocolVersion || "2025-06-18",
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "antigem-pc-conector", version: "1.0.0" },
+        serverInfo: { name: "antigem-pc-conector", version: VERSION },
       },
     });
     return;

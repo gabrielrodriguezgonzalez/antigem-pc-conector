@@ -8,31 +8,43 @@
 # Uso normal: doble clic en Iniciar-Proxy-VPN.bat
 # Manual:     powershell -ExecutionPolicy Bypass -File Proxy-VPN.ps1
 # Opciones:   -Puerto 8888   -Clave "algo"   -Clave auto   -Escuchar IP
-#             -Log proxy-vpn.log   -Log no
+#             -Hosts "api.openai.com,*.anthropic.com"   -Log proxy-vpn.log   -Log no
 #
 # Seguridad: por defecto escucha solo en 127.0.0.1 y en la IP de la red local
 # (no en todas las interfaces). -Escuchar 0.0.0.0 vuelve al comportamiento
 # antiguo. Sin clave avisa en rojo: en una Wi-Fi compartida conviene usar
 # -Clave "algo" o -Clave auto.
+#
+# Limites: 200 conexiones a la vez, 15 s para enviar la cabecera y bloqueo
+# temporal de la IP tras 8 claves incorrectas. /__proxyinfo solo responde sin
+# clave a procesos del propio PC (loopback); desde la LAN pide la clave.
 
 param(
   [int]$Puerto = 8888,
   [string]$Clave = "",
   [string]$Escuchar = "",
+  [string]$Hosts = "",
   [string]$Log = "proxy-vpn.log"
 )
 
 $ErrorActionPreference = "Stop"
-$VERSION = "1.1"
+$VERSION = "1.2.0"
 $raiz = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pidArchivo = Join-Path $raiz "proxy-vpn.pid"
 $linea = "=============================================="
 
-# Clave automatica: se genera una y se guarda para pasarsela al telefono.
+# Clave automatica: 20 caracteres de un alfabeto de 32, generados con el RNG
+# criptografico de Windows (no con System.Random, que es predecible).
 if ($Clave -eq "auto") {
   $letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-  $azar = New-Object System.Random
-  $Clave = -join (1..10 | ForEach-Object { $letras[$azar.Next(0, $letras.Length)] })
+  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  try {
+    $azar = New-Object byte[] 20
+    $rng.GetBytes($azar)
+  } finally {
+    $rng.Dispose()
+  }
+  $Clave = -join ($azar | ForEach-Object { $letras[[int]($_ % $letras.Length)] })
   try { Set-Content -Path (Join-Path $raiz "proxy-vpn-clave.txt") -Value $Clave -Encoding ASCII } catch { }
 }
 
@@ -60,23 +72,33 @@ using System.Threading.Tasks;
 
 public class AntiGemProxy
 {
+    private const int MaxConexiones = 200;
+    private const int FallosMaximos = 8;
+    private const int CastigoSegundos = 60;
+
     private TextWriter _salida;
     private string _clave = "";
     private TcpListener[] _escuchas = new TcpListener[0];
-    private bool _parado;
+    private volatile bool _parado;
     private string _ipCache = "";
     private DateTime _ipCuando = DateTime.MinValue;
     private readonly object _candado = new object();
     private readonly object _candadoLog = new object();
+    private readonly object _candadoFallos = new object();
 
     private int _puerto = 0;
     private int _conexiones = 0;
+    private int _activas = 0;
     private int _errores = 0;
     private int _bloqueados = 0;
     private string _log = "";
     private string _escucha = "";
     private string[] _hosts = new string[0];
     private string _hostsTexto = "";
+    private System.Collections.Generic.Dictionary<string, int> _fallos =
+        new System.Collections.Generic.Dictionary<string, int>();
+    private System.Collections.Generic.Dictionary<string, DateTime> _castigos =
+        new System.Collections.Generic.Dictionary<string, DateTime>();
 
     public AntiGemProxy(TextWriter salida)
     {
@@ -177,8 +199,26 @@ public class AntiGemProxy
             TcpClient cliente;
             try { cliente = escucha.AcceptTcpClient(); }
             catch { break; }
+
+            if (Interlocked.Increment(ref _activas) > MaxConexiones)
+            {
+                Interlocked.Decrement(ref _activas);
+                try
+                {
+                    using (cliente)
+                    using (NetworkStream lleno = cliente.GetStream())
+                        Responder(lleno, "503 Service Unavailable", "Retry-After: 2\r\n");
+                }
+                catch { }
+                continue;
+            }
+
             Interlocked.Increment(ref _conexiones);
-            Thread hilo = new Thread(delegate() { Atender(cliente); });
+            Thread hilo = new Thread(delegate()
+            {
+                try { Atender(cliente); }
+                finally { Interlocked.Decrement(ref _activas); }
+            });
             hilo.IsBackground = true;
             hilo.Start();
         }
@@ -187,10 +227,21 @@ public class AntiGemProxy
     private void Atender(TcpClient cliente)
     {
         string de = "?";
+        string ip = "?";
+        bool local = false;
         try
         {
+            IPEndPoint remoto = cliente.Client.RemoteEndPoint as IPEndPoint;
+            if (remoto != null)
+            {
+                ip = remoto.Address.ToString();
+                local = IPAddress.IsLoopback(remoto.Address);
+            }
             de = cliente.Client.RemoteEndPoint.ToString();
             cliente.NoDelay = true;
+            try { cliente.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true); } catch { }
+            cliente.ReceiveTimeout = 15000;
+
             using (cliente)
             using (NetworkStream flujo = cliente.GetStream())
             {
@@ -204,19 +255,34 @@ public class AntiGemProxy
                 string metodo = partes[0];
                 string destino = partes[1];
 
-                // Informacion para la prueba desde el telefono.
-                // Va antes de la clave para que la comprobacion funcione
-                // tambien cuando el proxy tiene contrasena.
+                if (Castigado(ip))
+                {
+                    Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + " bloqueado temporalmente (clave)");
+                    Responder(flujo, "429 Too Many Requests", "Retry-After: " + CastigoSegundos + "\r\n");
+                    return;
+                }
+
+                // Informacion para la prueba. Desde el propio PC (loopback) no
+                // hace falta clave; desde la LAN si, para no revelar la IP de
+                // salida ni los hosts configurados a cualquiera de la Wi-Fi.
                 if (metodo == "GET" && destino.EndsWith("/__proxyinfo"))
                 {
+                    if (!local && !Autorizado(lineas))
+                    {
+                        FalloClave(ip, de);
+                        Responder(flujo, "407 Proxy Authentication Required",
+                            "Proxy-Authenticate: Basic realm=\"AntiGem\"\r\n");
+                        return;
+                    }
                     string salida = IpPublica();
                     string cuerpo = "{\"ok\":true,\"salida\":\"" + salida + "\",\"puerto\":" + _puerto +
                         ",\"escucha\":\"" + _escucha + "\",\"clave\":" + (_clave.Length > 0 ? "true" : "false") +
                         ",\"hosts\":\"" + _hostsTexto.Replace("\"", "") + "\"" +
-                        ",\"conexiones\":" + _conexiones + ",\"errores\":" + _errores +
-                        ",\"bloqueados\":" + _bloqueados + "}";
+                        ",\"conexiones\":" + _conexiones + ",\"activas\":" + _activas +
+                        ",\"errores\":" + _errores + ",\"bloqueados\":" + _bloqueados + "}";
                     byte[] bytes = Encoding.UTF8.GetBytes(cuerpo);
                     string cabeza = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+                        "Cache-Control: no-store\r\n" +
                         "Content-Length: " + bytes.Length + "\r\nConnection: close\r\n\r\n";
                     byte[] cb = Encoding.UTF8.GetBytes(cabeza);
                     flujo.Write(cb, 0, cb.Length);
@@ -227,11 +293,12 @@ public class AntiGemProxy
 
                 if (!Autorizado(lineas))
                 {
-                    Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de + " rechazado (clave)");
+                    FalloClave(ip, de);
                     Responder(flujo, "407 Proxy Authentication Required",
                         "Proxy-Authenticate: Basic realm=\"AntiGem\"\r\n");
                     return;
                 }
+                ClaveCorrecta(ip);
 
                 if (metodo == "CONNECT")
                 {
@@ -266,7 +333,13 @@ public class AntiGemProxy
                         flujo.Write(ok, 0, ok.Length);
                         flujo.Flush();
                         NetworkStream otro = arriba.GetStream();
-                        Bombear(otro, flujo);
+                        // Un tunel puede estar abierto mucho tiempo: sin tiempo
+                        // limite en ambos lados y copia en las dos direcciones.
+                        cliente.ReceiveTimeout = 0;
+                        arriba.ReceiveTimeout = 0;
+                        Task ida = Task.Run(delegate() { Copiar(flujo, otro); });
+                        Task vuelta = Task.Run(delegate() { Copiar(otro, flujo); });
+                        try { Task.WaitAll(ida, vuelta); } catch { }
                     }
                 }
                 else if (destino.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
@@ -314,8 +387,37 @@ public class AntiGemProxy
                         byte[] bytes = Encoding.UTF8.GetBytes(peticion.ToString());
                         NetworkStream otro = arriba.GetStream();
                         otro.Write(bytes, 0, bytes.Length);
+
+                        // Reenvia el cuerpo de un POST/PUT (Content-Length). Sin
+                        // esto, las peticiones HTTP sin TLS se quedarian sin datos.
+                        cliente.ReceiveTimeout = 60000;
+                        int largo = 0;
+                        bool hayCuerpo = false;
+                        for (int i = 1; i < lineas.Length; i++)
+                        {
+                            string l = lineas[i];
+                            if (l.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                            {
+                                int valor;
+                                if (int.TryParse(l.Substring(l.IndexOf(':') + 1).Trim(), out valor)) largo = valor;
+                                hayCuerpo = true;
+                            }
+                        }
+                        if (hayCuerpo && largo > 0)
+                        {
+                            byte[] cuerpo = new byte[32768];
+                            int leido = 0;
+                            while (leido < largo)
+                            {
+                                int n = flujo.Read(cuerpo, 0, Math.Min(cuerpo.Length, largo - leido));
+                                if (n <= 0) break;
+                                otro.Write(cuerpo, 0, n);
+                                leido += n;
+                            }
+                        }
                         otro.Flush();
-                        Bombear(otro, flujo);
+                        arriba.ReceiveTimeout = 60000;
+                        Copiar(otro, flujo);
                     }
                 }
                 else
@@ -424,9 +526,68 @@ public class AntiGemProxy
         return cliente;
     }
 
-    private static Task Copiar(Stream origen, Stream destino)
+    private static void Copiar(NetworkStream origen, NetworkStream destino)
     {
-        return origen.CopyToAsync(destino);
+        byte[] buffer = new byte[32768];
+        try
+        {
+            while (true)
+            {
+                int leidos = origen.Read(buffer, 0, buffer.Length);
+                if (leidos <= 0) break;
+                destino.Write(buffer, 0, leidos);
+                destino.Flush();
+            }
+        }
+        catch { }
+        // Avisa del fin de esta direccion sin cerrar la otra: asi una
+        // respuesta larga no se corta cuando el otro lado termina antes.
+        try { destino.Socket.Shutdown(SocketShutdown.Send); } catch { }
+    }
+
+    private bool Castigado(string ip)
+    {
+        lock (_candadoFallos)
+        {
+            DateTime hasta;
+            if (_castigos.TryGetValue(ip, out hasta))
+            {
+                if (DateTime.UtcNow < hasta) return true;
+                _castigos.Remove(ip);
+                _fallos.Remove(ip);
+            }
+        }
+        return false;
+    }
+
+    private void FalloClave(string ip, string de)
+    {
+        int n;
+        lock (_candadoFallos)
+        {
+            _fallos.TryGetValue(ip, out n);
+            n++;
+            if (n >= FallosMaximos)
+            {
+                _castigos[ip] = DateTime.UtcNow.AddSeconds(CastigoSegundos);
+                _fallos.Remove(ip);
+            }
+            else
+            {
+                _fallos[ip] = n;
+            }
+        }
+        Escribir("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + de +
+            " rechazado (clave " + n + "/" + FallosMaximos + ")");
+    }
+
+    private void ClaveCorrecta(string ip)
+    {
+        lock (_candadoFallos)
+        {
+            _fallos.Remove(ip);
+            _castigos.Remove(ip);
+        }
     }
 
     private static string LeerCabecera(Stream flujo)
@@ -575,7 +736,7 @@ if ($ipEscucha) {
 }
 
 $proxy = New-Object AntiGemProxy -ArgumentList ([Console]::Out)
-$proxy.Iniciar($Puerto, $Clave, $ipEscucha, $Log)
+$proxy.Iniciar($Puerto, $Clave, $ipEscucha, $Log, $Hosts)
 
 Set-Content -Path $pidArchivo -Value $PID -Encoding ASCII
 

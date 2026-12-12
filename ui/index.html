@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#080b10">
 <title>AntiGem · Espacio de trabajo</title>
 <link rel="stylesheet" href="/__ui/app.css">
 </head>
 <body>
 
 <!-- Pantalla de carga -->
-<div id="cargando" class="cargando">
+<div id="cargando" class="cargando" role="status" aria-live="polite">
   <div class="logo-marca">
     <span class="logo-punto"></span>
     <span>AntiGem</span>
@@ -29,7 +30,7 @@
     <div class="inicio-estado" id="inicio-estado">Conexión local</div>
   </header>
 
-  <div id="aviso-red-inicio" class="aviso-caja malo" hidden
+  <div id="aviso-red-inicio" class="aviso-caja malo" role="alert" hidden
        style="margin: 16px 20px 0"></div>
 
   <div class="inicio-cuerpo">
@@ -128,11 +129,11 @@
 
     <div class="lateral-titulo">
       <span>Sesiones</span>
-      <button class="icono-btn" id="btn-refrescar-sesiones" title="Actualizar">
+      <button class="icono-btn" id="btn-refrescar-sesiones" title="Actualizar" aria-label="Actualizar sesiones">
         <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.6 4"/><path d="M20 4v7h-7"/></svg>
       </button>
     </div>
-    <div id="lista-sesiones" class="lista-sesiones"></div>
+    <div id="lista-sesiones" class="lista-sesiones" aria-label="Sesiones"></div>
 
     <div class="lateral-pie">
       <div class="chip-sync" id="chip-repo">
@@ -151,16 +152,16 @@
       </div>
       <div class="barra-acciones">
         <div class="modelo-caja" id="modelo-caja" title="Modelo del agente">
-          <select id="selector-modelo"></select>
+          <select id="selector-modelo" aria-label="Modelo del agente"></select>
         </div>
         <button class="btn peligro oculto" id="btn-detener">Detener</button>
-        <button class="icono-btn" id="btn-refrescar-chat" title="Actualizar">
+        <button class="icono-btn" id="btn-refrescar-chat" title="Actualizar" aria-label="Actualizar conversación">
           <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.6 4"/><path d="M20 4v7h-7"/></svg>
         </button>
       </div>
     </header>
 
-    <div id="aviso-red" class="aviso-caja malo" hidden style="margin: 12px 20px 0"></div>
+    <div id="aviso-red" class="aviso-caja malo" role="alert" hidden style="margin: 12px 20px 0"></div>
 
     <!-- Vista chat -->
     <section class="vista vista-chat" id="vista-chat">
@@ -178,10 +179,12 @@
             <button data-sugerencia="Revisa el código y propone tres mejoras.">Proponer mejoras</button>
           </div>
         </div>
-        <div id="mensajes" class="mensajes"></div>
+        <div id="mensajes" class="mensajes" role="log" aria-live="polite"
+             aria-relevant="additions text"></div>
       </div>
 
-      <div class="permiso" id="permiso" hidden>
+      <div class="permiso" id="permiso" role="alertdialog" aria-live="assertive"
+           aria-labelledby="permiso-titulo" aria-describedby="permiso-detalle" hidden>
         <div>
           <b id="permiso-titulo">El agente pide permiso</b>
           <p id="permiso-detalle"></p>
@@ -196,7 +199,7 @@
       <form class="redactor" id="form-chat">
         <div class="redactor-caja">
           <textarea id="entrada" rows="1" placeholder="Escribe un mensaje para el agente…"
-                    autocomplete="off"></textarea>
+                    aria-label="Mensaje para el agente" autocomplete="off"></textarea>
           <div class="redactor-pie">
             <span class="mini" id="redactor-info">Enter envía · Shift+Enter salta de línea</span>
             <button class="btn primario" id="btn-enviar" type="submit">
@@ -228,6 +231,7 @@
             </div>
           </div>
           <textarea id="editor" spellcheck="false" disabled
+                    aria-label="Editor del archivo abierto"
                     placeholder="Elige un archivo del árbol para verlo o editarlo."></textarea>
           <div class="editor-pie" id="editor-pie"></div>
         </div>
@@ -270,8 +274,8 @@
   </main>
 </div>
 
-<div id="toasts" class="toasts"></div>
-<div id="modal" class="modal" hidden></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="modal" class="modal" role="dialog" aria-modal="true" hidden></div>
 
 <script src="/__ui/app.js"></script>
 </body>

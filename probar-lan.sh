@@ -112,7 +112,7 @@ echo "  Ping al router:   $PING_GW"
 echo "  Ping al vecino:   $PING_VEC"
 
 # 6. El conector responde en su propia IP de red?
-SALUD="$(curl -s -m 3 "http://$IP:$PUERTO/__health" 2>/dev/null)"
+SALUD="$(curl -s --noproxy '*' -m 3 "http://$IP:$PUERTO/__health" 2>/dev/null)"
 
 echo ""
 if [ -z "$SALUD" ]; then

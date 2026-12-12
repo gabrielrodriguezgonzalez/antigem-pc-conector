@@ -18,6 +18,7 @@
 param(
   [int]$Puerto = 8888,
   [string]$IpCasa = "",
+  [string]$Clave = "",
   [Alias("IpiVpn")][string]$IpVpn = ""
 )
 
@@ -26,6 +27,20 @@ $linea = "=============================================="
 $proxy = "http://127.0.0.1:$Puerto"
 $raiz = Split-Path -Parent $MyInvocation.MyCommand.Path
 $archivoCasa = Join-Path $raiz "ip-casa.txt"
+$archivoClave = Join-Path $raiz "proxy-vpn-clave.txt"
+
+# Clave del proxy (si se uso -Clave auto, esta en proxy-vpn-clave.txt).
+# Hace falta para atravesar el proxy; /__proxyinfo por loopback no la pide.
+if (-not $Clave -and (Test-Path $archivoClave)) {
+  try { $Clave = ([string](Get-Content $archivoClave -ErrorAction Stop | Select-Object -First 1)).Trim() } catch { }
+}
+$proxyCred = $null
+if ($Clave) {
+  try {
+    $segura = ConvertTo-SecureString $Clave -AsPlainText -Force
+    $proxyCred = New-Object System.Management.Automation.PSCredential("antigem", $segura)
+  } catch { $proxyCred = $null }
+}
 
 # La IP de casa se puede guardar una vez.
 if (-not $IpCasa -and (Test-Path $archivoCasa)) {
@@ -65,7 +80,14 @@ try {
 # 3. IP saliendo por el proxy.
 $via = ""
 try {
-  $r = Invoke-RestMethod -Uri "https://icanhazip.com" -Proxy $proxy -TimeoutSec 20 -UseBasicParsing
+  $params = @{
+    Uri = "https://icanhazip.com"
+    Proxy = $proxy
+    TimeoutSec = 20
+    UseBasicParsing = $true
+  }
+  if ($proxyCred) { $params["ProxyCredential"] = $proxyCred }
+  $r = Invoke-RestMethod @params
   $via = ([string]$r).Trim()
 } catch { }
 

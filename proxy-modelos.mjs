@@ -322,6 +322,11 @@ servidor.on("clientError", (err, socket) => {
   } catch {}
 });
 
+// Limites del relay: nada de conexiones que se quedan enviando cabeceras.
+servidor.requestTimeout = 120_000;
+servidor.headersTimeout = 30_000;
+servidor.keepAliveTimeout = 10_000;
+
 function limpiarCabeceras(cabeceras) {
   const salida = { ...cabeceras };
   delete salida["proxy-connection"];

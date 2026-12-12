@@ -581,6 +581,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 /* Scrollbars y responsive                                             */
 /* ------------------------------------------------------------------ */
 
+:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #223044; border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: #2e415a; border: 3px solid transparent; background-clip: padding-box; }

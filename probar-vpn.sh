@@ -41,7 +41,7 @@ echo ""
 # ---------------------------------------------------------------------------
 # 1. Conector en el propio telefono
 # ---------------------------------------------------------------------------
-SALUD="$(curl -s -m 4 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null || true)"
+SALUD="$(curl -s --noproxy '*' -m 4 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null || true)"
 case "$SALUD" in
   *'"conector":true'*)
     echo "  [OK]    Conector activo en el telefono (puerto $PUERTO)."
@@ -88,7 +88,7 @@ echo "  Direcciones de este telefono:"
   else
     etiqueta="otra"
   fi
-  codigo="$(curl -s -m 4 -o /dev/null -w "%{http_code}" "http://$ip:$PUERTO/__health" 2>/dev/null || true)"
+  codigo="$(curl -s --noproxy '*' -m 4 -o /dev/null -w "%{http_code}" "http://$ip:$PUERTO/__health" 2>/dev/null || true)"
   [ -n "$codigo" ] || codigo="000"
   if [ "$codigo" = "200" ]; then
     echo "    [OK]    http://$ip:$PUERTO  ($etiqueta, $nombre)"

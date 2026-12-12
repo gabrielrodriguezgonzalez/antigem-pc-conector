@@ -1654,7 +1654,7 @@ async function desvincularPC() {
   toast("Carpeta del PC desvinculada");
 }
 
-async function escanearPC(handle) {
+async function escanearPC(handle, previos = {}) {
   const mapa = new Map();
   let total = 0;
   let completo = true;
@@ -1663,9 +1663,10 @@ async function escanearPC(handle) {
     for await (const [nombre, hijo] of dir.entries()) {
       if (total > 1800) { completo = false; return; }
       if (nombre.startsWith(".") && nombre !== ".gitignore" && nombre !== ".env.example") continue;
+      const ruta = base ? `${base}/${nombre}` : nombre;
       if (hijo.kind === "directory") {
         if (IGNORAR_PC.has(nombre)) continue;
-        await recorrer(hijo, base ? `${base}/${nombre}` : nombre);
+        await recorrer(hijo, ruta);
         continue;
       }
       if (hijo.kind !== "file") continue;
@@ -1676,8 +1677,30 @@ async function escanearPC(handle) {
         continue;
       }
       if (archivo.size > 8 * 1024 * 1024) continue;
+
+      // Si el tamano y la fecha no cambiaron desde la ultima vuelta, se
+      // reutiliza el hash y no se lee el archivo entero.
+      const previo = previos[ruta];
+      const igual =
+        previo &&
+        previo.s === archivo.size &&
+        previo.m === archivo.lastModified &&
+        typeof previo.h === "string" &&
+        previo.h.length > 0;
+
+      if (igual) {
+        mapa.set(ruta, {
+          h: previo.h,
+          s: archivo.size,
+          m: archivo.lastModified,
+          handle: hijo,
+        });
+        total++;
+        continue;
+      }
+
       if (archivo.size > 4 * 1024 * 1024) {
-        mapa.set(base ? `${base}/${nombre}` : nombre, {
+        mapa.set(ruta, {
           h: `g:${archivo.size}`,
           s: archivo.size,
           m: archivo.lastModified,
@@ -1687,7 +1710,7 @@ async function escanearPC(handle) {
         continue;
       }
       const buffer = await archivo.arrayBuffer();
-      mapa.set(base ? `${base}/${nombre}` : nombre, {
+      mapa.set(ruta, {
         h: await hashSha1(buffer),
         s: archivo.size,
         m: archivo.lastModified,
@@ -1746,12 +1769,25 @@ async function sincronizarPC(manual) {
         .filter((a) => (a.s || 0) <= 8 * 1024 * 1024)
         .map((a) => [a.p, a]),
     );
-    const pcEscaneo = await escanearPC(S.pcHandle);
+    const claveSync = `sync:${S.carpeta}`;
+    const claveMeta = `meta:${S.carpeta}`;
+    const anterior = (await idbGet(claveSync)) || {};
+    const metaPrevia = (await idbGet(claveMeta)) || {};
+    const pcEscaneo = await escanearPC(S.pcHandle, metaPrevia);
     const pc = pcEscaneo.mapa;
     const puedeBorrar = pcEscaneo.completo && !datos.truncado;
-    const claveSync = `sync:${S.carpeta}`;
-    const anterior = (await idbGet(claveSync)) || {};
     const siguiente = { ...anterior };
+
+    // Guarda tamano/fecha/hash para no releer los archivos que no cambiaron.
+    await idbSet(
+      claveMeta,
+      Object.fromEntries(
+        [...pc].map(([ruta, datosPC]) => [
+          ruta,
+          { s: datosPC.s, m: datosPC.m, h: datosPC.h },
+        ]),
+      ),
+    );
 
     const subir = [];
     const bajar = [];

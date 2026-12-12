@@ -64,7 +64,7 @@ quitar
   echo ""
   echo "$INICIO"
   echo "# Arranca el conector del telefono al abrir AntiGem, sin terminal."
-  echo "if ! curl -s -m 1 \"http://127.0.0.1:$PUERTO/__health\" >/dev/null 2>&1; then"
+  echo "if ! curl -s --noproxy '*' -m 1 \"http://127.0.0.1:$PUERTO/__health\" >/dev/null 2>&1; then"
   echo "  ( setsid nohup bash \"$DIR/iniciar.sh\" >>\"$DIR/pc-conector.log\" 2>&1 </dev/null & )"
   echo "fi"
   echo "$FIN"

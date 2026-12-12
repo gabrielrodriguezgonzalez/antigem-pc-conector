@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  node:
+    name: Node (tests + sintaxis)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Sintaxis de los modulos
+        run: |
+          for f in server.mjs mcp-conector.mjs proxy-modelos.mjs version.mjs lib/*.mjs ui/app.js; do
+            node --check "$f"
+          done
+      - name: Tests
+        run: npm test
+
+  shell:
+    name: Scripts (shellcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck (solo errores)
+        run: shellcheck -S error ./*.sh
+
+  windows:
+    name: Windows (smoke tests)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Smoke tests de PowerShell
+        shell: powershell
+        run: ./pc-windows/smoke-tests.ps1

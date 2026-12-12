@@ -56,14 +56,18 @@ public static class AntiGemRelay
         try
         {
             cliente.NoDelay = true;
+            try { cliente.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true); } catch { }
             TcpClient servidor = new TcpClient();
             servidor.Connect(host, puerto);
             servidor.NoDelay = true;
+            try { servidor.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true); } catch { }
             NetworkStream a = cliente.GetStream();
             NetworkStream b = servidor.GetStream();
+            // WaitAll + cierre de escritura en cada sentido: si una direccion
+            // termina antes, la otra puede seguir enviando lo que le queda.
             Task t1 = Task.Run(delegate() { Copiar(a, b); });
             Task t2 = Task.Run(delegate() { Copiar(b, a); });
-            Task.WaitAny(t1, t2);
+            try { Task.WaitAll(t1, t2); } catch { }
             try { cliente.Close(); } catch { }
             try { servidor.Close(); } catch { }
         }
@@ -87,6 +91,7 @@ public static class AntiGemRelay
             }
         }
         catch { }
+        try { hacia.Socket.Shutdown(SocketShutdown.Send); } catch { }
     }
 }
 '@

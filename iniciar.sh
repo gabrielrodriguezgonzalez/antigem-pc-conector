@@ -43,7 +43,7 @@ fi
 PUERTO="$("$NODE" -e 'try{console.log(require("fs").readFileSync(process.argv[1],"utf8").match(/"puerto"\s*:\s*(\d+)/)[1])}catch(e){console.log(4096)}' "$DIR/config.json" 2>/dev/null || echo 4096)"
 
 # Si ya responde, no arrancar otro (aunque falte el archivo de PID).
-if command -v curl >/dev/null 2>&1 && curl -s -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null | grep -q '"conector":true'; then
+if command -v curl >/dev/null 2>&1 && curl -s --noproxy '*' -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null | grep -q '"conector":true'; then
   echo "El conector ya esta corriendo."
   bash "$DIR/estado.sh"
   exit 0
@@ -72,7 +72,7 @@ LISTO=0
 if command -v curl >/dev/null 2>&1; then
   PUERTO="$PUERTO" bash -c '
     for i in $(seq 1 50); do
-      if [ -s "$1" ] && curl -s -m 1 "http://127.0.0.1:$2/__health" >/dev/null 2>&1; then
+      if [ -s "$1" ] && curl -s --noproxy '*' -m 1 "http://127.0.0.1:$2/__health" >/dev/null 2>&1; then
         exit 0
       fi
       sleep 0.2

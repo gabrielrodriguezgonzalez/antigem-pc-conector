@@ -15,13 +15,20 @@
 import http from "node:http";
 import net from "node:net";
 import fs from "node:fs";
-import fsp from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { VERSION } from "./version.mjs";
+import { rutaSegura, relativa } from "./lib/rutas.mjs";
+import {
+  MAX_TAMANO_TEXTO,
+  MAX_TAMANO_SYNC,
+  hashArchivo,
+  listarArbol,
+} from "./lib/arbol.mjs";
 
 const ejecutar = promisify(execFile);
 
@@ -548,119 +555,7 @@ function crearCarpeta(padre, nombre) {
 // Archivos del proyecto (arbol, lectura y escritura)
 // ---------------------------------------------------------------------------
 
-const IGNORAR = new Set([
-  ".git",
-  "node_modules",
-  ".next",
-  "dist",
-  "build",
-  ".cache",
-  "__pycache__",
-  ".gradle",
-  ".dart_tool",
-  ".idea",
-  ".venv",
-  "venv",
-  "Pods",
-  "vendor",
-  "target",
-  ".expo",
-]);
-
-const MAX_ARCHIVOS_ARBOL = 2500;
-const MAX_PROFUNDIDAD = 14;
-const MAX_TAMANO_TEXTO = 12 * 1024 * 1024;
-const MAX_TAMANO_SYNC = 8 * 1024 * 1024;
-
-function rutaSegura(carpeta, rel) {
-  if (typeof rel !== "string" || !rel || rel.includes("\0")) return null;
-  const limpio = rel.replace(/\\/g, "/").replace(/^\/+/, "");
-  const partes = limpio.split("/").filter(Boolean);
-  if (partes.length === 0) return null;
-  if (partes.some((p) => p === ".." || p === ".git")) return null;
-  const abs = path.resolve(carpeta, partes.join("/"));
-  if (abs !== carpeta && !abs.startsWith(carpeta + path.sep)) return null;
-  return abs;
-}
-
-function relativa(carpeta, abs) {
-  return path.relative(carpeta, abs).split(path.sep).join("/");
-}
-
-const cacheHash = new Map();
-
-function hashArchivo(abs, stats) {
-  const clave = `${stats.size}:${Math.trunc(stats.mtimeMs)}`;
-  const guardado = cacheHash.get(abs);
-  if (guardado && guardado.clave === clave) return guardado.hash;
-  try {
-    const h = crypto
-      .createHash("sha1")
-      .update(fs.readFileSync(abs))
-      .digest("hex");
-    cacheHash.set(abs, { clave, hash: h });
-    if (cacheHash.size > 6000) cacheHash.clear();
-    return h;
-  } catch {
-    return "";
-  }
-}
-
-function listarArbol(carpeta) {
-  const archivos = [];
-  let truncado = false;
-
-  function recorrer(abs, nivel) {
-    if (archivos.length >= MAX_ARCHIVOS_ARBOL || nivel > MAX_PROFUNDIDAD) {
-      truncado = true;
-      return;
-    }
-    let entradas;
-    try {
-      entradas = fs.readdirSync(abs, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    entradas.sort((a, b) => {
-      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
-      return a.name.localeCompare(b.name, "es");
-    });
-    for (const e of entradas) {
-      if (archivos.length >= MAX_ARCHIVOS_ARBOL) {
-        truncado = true;
-        return;
-      }
-      if (e.name.startsWith(".") && e.name !== ".gitignore" && e.name !== ".env.example") {
-        if (e.isDirectory() || IGNORAR.has(e.name)) continue;
-      }
-      if (IGNORAR.has(e.name)) continue;
-      const hijo = path.join(abs, e.name);
-      if (e.isDirectory()) {
-        recorrer(hijo, nivel + 1);
-        continue;
-      }
-      if (!e.isFile()) continue;
-      let st;
-      try {
-        st = fs.statSync(hijo);
-      } catch {
-        continue;
-      }
-      const grande = st.size > 4 * 1024 * 1024;
-      archivos.push({
-        p: relativa(carpeta, hijo),
-        s: st.size,
-        m: Math.trunc(st.mtimeMs),
-        h: grande ? `g:${st.size}` : hashArchivo(hijo, st),
-        g: grande,
-      });
-    }
-  }
-
-  recorrer(carpeta, 0);
-  archivos.sort((a, b) => a.p.localeCompare(b.p, "es"));
-  return { archivos, truncado };
-}
+/* El arbol, los limites y la cache de hashes viven en lib/arbol.mjs. */
 
 function esBinario(buffer) {
   const limite = Math.min(buffer.length, 8000);
@@ -1005,12 +900,19 @@ async function commitYEmpuje(carpeta) {
   const repo = config.repos[carpeta];
   if (!repo) return;
   commitsEnCurso.add(carpeta);
+  const fallar = (mensaje) => {
+    repo.error = String(mensaje || "").trim().slice(0, 300);
+    guardarConfig();
+  };
   try {
     const github = await usuarioGitHub();
     await identidadGit(carpeta, github.usuario);
 
     const add = await gitEn(carpeta, ["add", "-A"]);
-    if (!add.ok) return;
+    if (!add.ok) {
+      fallar(`No se pudo preparar git: ${add.error}`);
+      return;
+    }
 
     const hora = new Date().toLocaleTimeString("es", {
       hour: "2-digit",
@@ -1024,6 +926,7 @@ async function commitYEmpuje(carpeta) {
     ]);
     const salidaCommit = `${commit.salida || ""}\n${commit.error || ""}`;
     if (!commit.ok && !/nothing to commit|nothing added to commit|no changes added/i.test(salidaCommit)) {
+      fallar(`No se pudo crear el commit: ${salidaCommit}`);
       return;
     }
 
@@ -1044,9 +947,10 @@ async function commitYEmpuje(carpeta) {
         guardarConfig();
       }
     } else if (push.error) {
-      repo.error = push.error.slice(0, 300);
-      guardarConfig();
+      fallar(push.error);
     }
+  } catch (err) {
+    fallar(err && err.message ? err.message : err);
   } finally {
     commitsEnCurso.delete(carpeta);
   }
@@ -1635,6 +1539,7 @@ async function estadoCompleto(req) {
   const datos = {
     ok: true,
     version: 3,
+    appVersion: VERSION,
     carpeta,
     nombre: carpeta ? path.basename(carpeta) : "",
     opencode: Boolean(objetivoActual()),
@@ -1725,7 +1630,7 @@ async function manejarApi(req, res, url) {
         enviarJson(res, 409, { ok: false, error: "Elige una carpeta de trabajo." });
         return true;
       }
-      const { archivos, truncado } = listarArbol(carpeta);
+      const { archivos, truncado } = await listarArbol(carpeta);
       enviarJson(res, 200, {
         ok: true,
         carpeta,
@@ -1765,7 +1670,7 @@ async function manejarApi(req, res, url) {
         p: relativa(carpeta, abs),
         s: st.size,
         m: Math.trunc(st.mtimeMs),
-        h: hashArchivo(abs, st),
+        h: await hashArchivo(abs, st),
       });
       return true;
     }
@@ -1821,7 +1726,10 @@ async function manejarApi(req, res, url) {
           const buffer = Buffer.from(String(a.b64 || ""), "base64");
           const abs = escribirArchivo(carpeta, String(a.p || ""), buffer);
           const st = fs.statSync(abs);
-          escritos.push({ p: relativa(carpeta, abs), h: hashArchivo(abs, st) });
+          escritos.push({
+            p: relativa(carpeta, abs),
+            h: await hashArchivo(abs, st),
+          });
         } catch (err) {
           errores.push({ p: a.p, error: err.message });
         }
@@ -2285,6 +2193,7 @@ const servidor = http.createServer(async (req, res) => {
         conector: true,
         opencode: Boolean(target),
         version: 3,
+        appVersion: VERSION,
         interfaz: "escritorio",
         vpn: ips.some((x) => x.tipo === "vpn"),
         ips: ips.map(({ nombre, ip, tipo }) => ({ nombre, ip, tipo })),
@@ -2335,6 +2244,16 @@ const servidor = http.createServer(async (req, res) => {
   }
 
   if (!cookieValida(req)) {
+    // Las rutas /__api/* siempre hablan JSON: nunca devuelven la pagina de
+    // login (asi un cliente no confunde HTML con una respuesta valida).
+    if (ruta.startsWith("/__api/")) {
+      res.writeHead(401, {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+      });
+      res.end(JSON.stringify({ ok: false, error: "Clave requerida" }));
+      return;
+    }
     if (req.method === "GET" || req.method === "HEAD") {
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
@@ -2346,7 +2265,7 @@ const servidor = http.createServer(async (req, res) => {
       res.writeHead(401, {
         "content-type": "application/json; charset=utf-8",
       });
-      res.end(JSON.stringify({ error: "Clave requerida" }));
+      res.end(JSON.stringify({ ok: false, error: "Clave requerida" }));
     }
     return;
   }
@@ -2505,6 +2424,13 @@ servidor.listen(PUERTO, "0.0.0.0", () => {
   console.log("==============================================");
   console.log("");
 });
+
+// Limites de HTTP: evita conexiones lentas que nunca acaban de enviar las
+// cabeceras (slowloris) y deja acotado el tiempo de cada peticion.
+servidor.requestTimeout = 120_000;
+servidor.headersTimeout = 30_000;
+servidor.keepAliveTimeout = 10_000;
+servidor.maxHeadersCount = 100;
 
 // Al cerrar, terminar limpio.
 for (const senal of ["SIGINT", "SIGTERM"]) {

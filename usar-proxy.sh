@@ -69,8 +69,13 @@ echo ""
 
 echo "  PC:     http://$PC:$PUERTO"
 
-# 2. Comprobar que el proxy del PC responde ya.
-INFO="$(curl -s -m 4 "http://$PC:$PUERTO/__proxyinfo" 2>/dev/null || true)"
+# 2. Comprobar que el proxy del PC responde ya. /__proxyinfo pide la clave
+#    cuando se consulta desde la LAN (desde el propio PC no hace falta).
+if [ -n "$CLAVE" ]; then
+  INFO="$(curl -s --noproxy '*' -m 4 -u "antigem:$CLAVE" "http://$PC:$PUERTO/__proxyinfo" 2>/dev/null || true)"
+else
+  INFO="$(curl -s --noproxy '*' -m 4 "http://$PC:$PUERTO/__proxyinfo" 2>/dev/null || true)"
+fi
 if [ -n "$INFO" ]; then
   SALIDA="$(printf '%s' "$INFO" | "$NODE" -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{console.log(JSON.parse(d).salida||"?")}catch{console.log("?")}})')"
   echo "  Salida: $SALIDA  (IP publica del PC con su VPN)"
@@ -83,36 +88,41 @@ fi
 PERFIL="$HOME/.zprofile"
 MARCA_INI="# >>> AntiGem proxy de modelos >>>"
 MARCA_FIN="# <<< AntiGem proxy de modelos <<<"
-if ! grep -qF "$MARCA_INI" "$PERFIL" 2>/dev/null; then
-  {
-    echo ""
-    echo "$MARCA_INI"
-    echo "export HTTPS_PROXY=http://127.0.0.1:8898"
-    echo "export HTTP_PROXY=http://127.0.0.1:8898"
-    echo "export https_proxy=http://127.0.0.1:8898"
-    echo "export http_proxy=http://127.0.0.1:8898"
-    echo "export NO_PROXY=127.0.0.1,localhost,::1"
-    echo "export no_proxy=127.0.0.1,localhost,::1"
-    echo "# Arranca el relay si no esta: el agente lo necesita desde el inicio."
-    echo "if ! curl -s -m 1 http://127.0.0.1:8898/__estado >/dev/null 2>&1; then"
-    echo "  ( setsid nohup \"$NODE\" \"$DIR/proxy-modelos.mjs\" >>\"$DIR/proxy-modelos.log\" 2>&1 </dev/null & )"
-    echo "fi"
-    echo "$MARCA_FIN"
-  } >>"$PERFIL"
-  echo "  Variable HTTPS_PROXY añadida a ~/.zprofile"
-else
-  echo "  Variable HTTPS_PROXY ya configurada"
+# El bloque se reescribe siempre para que una actualizacion del conector
+# corrija tambien los perfiles que ya lo tenian de una version anterior.
+if [ -f "$PERFIL" ]; then
+  awk -v ini="$MARCA_INI" -v fin="$MARCA_FIN" '
+    $0 == ini { dentro = 1; next }
+    $0 == fin { dentro = 0; next }
+    !dentro { print }
+  ' "$PERFIL" >"$PERFIL.nuevo" && mv "$PERFIL.nuevo" "$PERFIL"
 fi
+{
+  echo ""
+  echo "$MARCA_INI"
+  echo "export HTTPS_PROXY=http://127.0.0.1:8898"
+  echo "export HTTP_PROXY=http://127.0.0.1:8898"
+  echo "export https_proxy=http://127.0.0.1:8898"
+  echo "export http_proxy=http://127.0.0.1:8898"
+  echo "export NO_PROXY=127.0.0.1,localhost,::1"
+  echo "export no_proxy=127.0.0.1,localhost,::1"
+  echo "# Arranca el relay si no esta: el agente lo necesita desde el inicio."
+  echo "if ! curl -s --noproxy '*' -m 1 http://127.0.0.1:8898/__estado >/dev/null 2>&1; then"
+  echo "  ( setsid nohup \"$NODE\" \"$DIR/proxy-modelos.mjs\" >>\"$DIR/proxy-modelos.log\" 2>&1 </dev/null & )"
+  echo "fi"
+  echo "$MARCA_FIN"
+} >>"$PERFIL"
+echo "  Variable HTTPS_PROXY actualizada en ~/.zprofile"
 
 # 4. El relay relee la configuracion sola; no hay que reiniciar el conector.
 #    Solo se arranca si no estaba ya corriendo.
 echo ""
-RELAY="$(curl -s -m 3 "http://127.0.0.1:8898/__estado" 2>/dev/null || true)"
+RELAY="$(curl -s --noproxy '*' -m 3 "http://127.0.0.1:8898/__estado" 2>/dev/null || true)"
 if [ -z "$RELAY" ]; then
   echo "  El relay local no estaba corriendo; lo arranco..."
   setsid nohup "$NODE" "$DIR/proxy-modelos.mjs" >>"$DIR/proxy-modelos.log" 2>&1 </dev/null &
   sleep 1
-  RELAY="$(curl -s -m 3 "http://127.0.0.1:8898/__estado" 2>/dev/null || true)"
+  RELAY="$(curl -s --noproxy '*' -m 3 "http://127.0.0.1:8898/__estado" 2>/dev/null || true)"
 fi
 
 # 5. Comprobar el relay local.
@@ -127,7 +137,9 @@ if [ -z "$RELAY" ]; then
 fi
 
 echo "  Relay local:  $RELAY"
-if ! curl -s -m 2 "http://127.0.0.1:4096/__health" >/dev/null 2>&1; then
+CONECTOR_PUERTO="$("$NODE" -e 'try{const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(c.puerto||4096)}catch{console.log(4096)}' "$DIR/config.json" 2>/dev/null)"
+[ -n "$CONECTOR_PUERTO" ] || CONECTOR_PUERTO=4096
+if ! curl -s --noproxy '*' -m 2 "http://127.0.0.1:$CONECTOR_PUERTO/__health" >/dev/null 2>&1; then
   echo "  AVISO: el conector no esta corriendo. Arrancalo con: bash iniciar.sh"
 fi
 

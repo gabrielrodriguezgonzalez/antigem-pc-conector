@@ -30,7 +30,7 @@ MODELO="$(leer_campo modelo)"
 
 SALUD=""
 if command -v curl >/dev/null 2>&1; then
-  SALUD="$(curl -s -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null || echo "")"
+  SALUD="$(curl -s --noproxy '*' -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null || echo "")"
 fi
 
 PID=""

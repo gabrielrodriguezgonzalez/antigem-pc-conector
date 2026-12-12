@@ -76,7 +76,7 @@ while [ "$PARANDO" -eq 0 ]; do
   if [ -n "$H_PROXY" ] && ! kill -0 "$H_PROXY" 2>/dev/null; then
     # Si ya hay otro relay respondiendo (lo arranco el MCP o el login), no se
     # duplica: antes se reiniciaba cada 2 s y llenaba el registro.
-    if curl -s -m 1 "http://127.0.0.1:8898/__estado" >/dev/null 2>&1; then
+    if curl -s --noproxy '*' -m 1 "http://127.0.0.1:8898/__estado" >/dev/null 2>&1; then
       H_PROXY=""
     else
       echo "" >>"$LOGPROXY"
