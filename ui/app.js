@@ -28,6 +28,10 @@ const S = {
   pcUltima: 0,
   pcUltimoIntento: 0,
   pcResumen: null,
+  diag: null,
+  diagCuando: 0,
+  diagCargando: false,
+  diagLogAuto: true,
   temporizadores: {},
   enviando: false,
 };
@@ -292,6 +296,18 @@ function conectarComponentes() {
 
   $("#btn-repo-refrescar").addEventListener("click", () => cargarRepo(true));
   $("#btn-ayuda").addEventListener("click", mostrarAyuda);
+  $("#btn-diag-revisar").addEventListener("click", () => cargarDiagnostico(true));
+  $("#btn-diag-directo").addEventListener("click", modelosDirectos);
+  $("#btn-diag-killswitch").addEventListener("click", activarKillSwitch);
+  $("#btn-diag-copiar").addEventListener("click", copiarLog);
+  $("#diag-log-nombre").addEventListener("change", () => cargarLogs(true));
+  $("#diag-log-auto").addEventListener("change", (e) => {
+    S.diagLogAuto = e.target.checked;
+    if (S.diagLogAuto) cargarLogs();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && S.vista === "consola") cargarDiagnostico();
+  });
 
   $("#form-nuevo").addEventListener("submit", crearProyectoNuevo);
   $("#btn-usar-actual").addEventListener("click", () => usarCarpeta($("#migas").dataset.ruta || ""));
@@ -317,6 +333,10 @@ function conectarComponentes() {
         .catch(() => {});
     }
     if (S.vista === "archivos") cargarArbol(false);
+    if (S.vista === "consola") {
+      cargarDiagnostico();
+      if (S.diagLogAuto) cargarLogs();
+    }
     if (!S.tickRed || Date.now() - S.tickRed > 15000) {
       S.tickRed = Date.now();
       api("/__api/red")
@@ -841,6 +861,15 @@ function programarCicloChat(ms) {
   }, ms);
 }
 
+function programarCicloConsola(ms) {
+  clearTimeout(S.temporizadores.consola);
+  S.temporizadores.consola = setTimeout(async () => {
+    if (S.vista !== "consola" || document.hidden) return;
+    if (S.diagLogAuto) await cargarLogs();
+    programarCicloConsola(5000);
+  }, ms);
+}
+
 async function cargarPermiso() {
   if (!S.sesion) return;
   try {
@@ -1119,12 +1148,19 @@ function cambiarVista(vista) {
   $$(".rail-btn[data-vista]").forEach((b) =>
     b.classList.toggle("activo", b.dataset.vista === vista),
   );
-  for (const nombre of ["chat", "archivos", "repo", "pc"]) {
+  for (const nombre of ["chat", "archivos", "repo", "pc", "consola"]) {
     $(`#vista-${nombre}`).hidden = nombre !== vista;
   }
   if (vista === "archivos") cargarArbol(true);
   if (vista === "repo") cargarRepo(true);
   if (vista === "pc") renderPC();
+  if (vista === "consola") {
+    cargarDiagnostico(true);
+    cargarLogs(true);
+    programarCicloConsola(2000);
+  } else {
+    clearTimeout(S.temporizadores.consola);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1911,6 +1947,154 @@ async function sincronizarPC(manual) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Consola de depuracion                                               */
+/* ------------------------------------------------------------------ */
+
+const DIAG_ICONO = { ok: "OK", aviso: "!", error: "X" };
+const DIAG_ETIQUETA = { ok: "Todo correcto", aviso: "Con avisos", error: "Con errores" };
+
+async function cargarDiagnostico(forzar) {
+  if (S.diagCargando) return;
+  if (!forzar && S.diagCuando && Date.now() - S.diagCuando < 10000) return;
+  S.diagCargando = true;
+  const chip = $("#diag-etiqueta");
+  chip.textContent = "Revisando…";
+  chip.className = "etiqueta";
+  try {
+    const datos = await api("/__api/diagnostico");
+    S.diag = datos;
+    S.diagCuando = Date.now();
+    renderDiagnostico(datos);
+    if (S.diagLogAuto) cargarLogs();
+  } catch (err) {
+    chip.textContent = "Sin respuesta";
+    chip.className = "etiqueta malo";
+    $("#diag-resumen").className = "diag-resumen error";
+    $("#diag-resumen").innerHTML =
+      `<b>No se pudo revisar</b><p>${esc(err.message)}</p>`;
+  } finally {
+    S.diagCargando = false;
+  }
+}
+
+function renderDiagnostico(datos) {
+  const estado = ["ok", "aviso", "error"].includes(datos.estado) ? datos.estado : "aviso";
+  const chip = $("#diag-etiqueta");
+  chip.textContent = DIAG_ETIQUETA[estado];
+  chip.className = `etiqueta ${estado === "ok" ? "ok" : estado === "error" ? "malo" : ""}`;
+
+  $("#diag-resumen").className = `diag-resumen ${estado}`;
+  $("#diag-resumen").innerHTML =
+    `<b>${esc(DIAG_ETIQUETA[estado])}</b><p>${esc(datos.resumen || "")}</p>`;
+
+  const checks = Array.isArray(datos.comprobaciones) ? datos.comprobaciones : [];
+  $("#diag-comprobaciones").innerHTML = checks
+    .map(
+      (c) => `
+      <article class="diag-check ${esc(c.estado)}">
+        <span class="icono" aria-hidden="true">${esc(DIAG_ICONO[c.estado] || "?")}</span>
+        <div>
+          <div class="titulo">${esc(c.titulo)}</div>
+          <div class="detalle">${esc(c.detalle)}</div>
+          ${c.accion ? `<div class="accion">→ ${esc(c.accion)}</div>` : ""}
+        </div>
+      </article>`,
+    )
+    .join("");
+
+  const cuando = datos.cuando ? new Date(datos.cuando) : new Date();
+  $("#diag-cuando").textContent = `Revisado a las ${cuando.toLocaleTimeString("es", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  })}`;
+}
+
+async function cargarLogs(forzar) {
+  if (S.vista !== "consola") return;
+  const nombre = $("#diag-log-nombre").value;
+  try {
+    const datos = await api(
+      `/__api/logs?nombre=${encodeURIComponent(nombre)}&lineas=220`,
+    );
+    const el = $("#diag-log");
+    const alFinal = el.scrollTop + el.clientHeight >= el.scrollHeight - 40;
+    el.textContent = datos.texto || "(vacío)";
+    if (alFinal || forzar) el.scrollTop = el.scrollHeight;
+  } catch (err) {
+    if (forzar) toast(`No se pudo leer el registro: ${err.message}`, "malo");
+  }
+}
+
+async function copiarLog() {
+  const texto = $("#diag-log").textContent || "";
+  try {
+    await navigator.clipboard.writeText(texto);
+    toast("Registro copiado");
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = texto;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+    toast("Registro copiado");
+  }
+}
+
+async function modelosDirectos() {
+  const ok = await confirmar({
+    titulo: "Modelos directos",
+    texto:
+      "El relay dejará de depender del proxy del PC y saldrá por la red del " +
+      "teléfono. Se asegura de que el relay siga escuchando, así que no corta " +
+      "la conexión del agente. El conector sigue abierto.",
+    boton: "Pasar a directo",
+  });
+  if (!ok) return;
+  try {
+    const r = await apiJson("/__api/directo");
+    toast(r.mensaje, r.relay ? "" : "aviso");
+    cargarDiagnostico(true);
+  } catch (err) {
+    toast(`No se pudo cambiar: ${err.message}`, "malo");
+  }
+}
+
+async function activarKillSwitch() {
+  const ok = await confirmar({
+    titulo: "Kill switch",
+    texto:
+      "Corta el conector, quita el proxy de ~/.zprofile y deja los modelos en " +
+      "directo. El relay sigue vivo para que este AntiGem no pierda la " +
+      "conexión; si quieres apagarlo también, usa bash kill-switch.sh --relay " +
+      "y reinicia AntiGem.",
+    boton: "Activar kill switch",
+    peligro: true,
+  });
+  if (!ok) return;
+  try {
+    const r = await apiJson("/__api/killswitch");
+    $("#diag-etiqueta").textContent = "Conector detenido";
+    $("#diag-etiqueta").className = "etiqueta malo";
+    $("#diag-resumen").className = "diag-resumen error";
+    $("#diag-resumen").innerHTML =
+      `<b>Kill switch activado</b><p>${esc(r.mensaje)}</p>` +
+      `<p class="mini" style="margin-top:8px">Esta página ya no puede hablar con el conector. ` +
+      `Para volver: <code>bash iniciar.sh</code> en el terminal del teléfono.</p>`;
+    $("#diag-comprobaciones").innerHTML = "";
+    $("#diag-cuando").textContent = "";
+    S.diag = null;
+    S.diagCuando = 0;
+    toast("Kill switch activado", "aviso");
+  } catch (err) {
+    toast(`No se pudo activar: ${err.message}`, "malo");
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Ayuda                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -1927,6 +2111,7 @@ function mostrarAyuda() {
         <div class="dato"><div class="etiqueta-dato">Archivos</div><div class="valor">Árbol, visor y editor. Ctrl+S guarda.</div></div>
         <div class="dato"><div class="etiqueta-dato">Repo</div><div class="valor">Crea el repositorio público y revisa la sincronización.</div></div>
         <div class="dato"><div class="etiqueta-dato">PC</div><div class="valor">Vincula una carpeta de Windows (Chrome/Edge en localhost).</div></div>
+        <div class="dato"><div class="etiqueta-dato">Consola</div><div class="valor">Diagnóstico del relay y del proxy, registros y kill switch.</div></div>
       </div>
       <p class="mini">Clic derecho en una sesión para renombrarla.</p>
       <div class="aviso-caja info">

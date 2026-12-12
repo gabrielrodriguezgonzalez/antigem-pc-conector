@@ -72,7 +72,7 @@ LISTO=0
 if command -v curl >/dev/null 2>&1; then
   PUERTO="$PUERTO" bash -c '
     for i in $(seq 1 50); do
-      if [ -s "$1" ] && curl -s --noproxy '*' -m 1 "http://127.0.0.1:$2/__health" >/dev/null 2>&1; then
+      if [ -s "$1" ] && curl -s --noproxy "*" -m 1 "http://127.0.0.1:$2/__health" >/dev/null 2>&1; then
         exit 0
       fi
       sleep 0.2

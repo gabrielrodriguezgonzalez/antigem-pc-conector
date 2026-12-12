@@ -102,6 +102,10 @@
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
       <span>PC</span>
     </button>
+    <button class="rail-btn" data-vista="consola" title="Consola de depuración">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h4"/></svg>
+      <span>Consola</span>
+    </button>
     <div class="rail-espacio"></div>
     <button class="rail-btn" id="btn-ayuda" title="Ayuda">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.8 2.1c-.8.5-1.3 1-1.3 1.9"/><path d="M12 16.5h.01"/></svg>
@@ -269,6 +273,119 @@
         <b>AntiGem</b> de la VPN o desactívala: si no, los demás equipos no podrán
         entrar. <b>Conectar-PC.bat -Ip 10.0.0.5</b> acepta una IP concreta.</div>
         <div id="pc-contenido"></div>
+      </div>
+    </section>
+
+    <!-- Vista consola de depuracion -->
+    <section class="vista vista-consola" id="vista-consola" hidden>
+      <div class="panel-scroll">
+        <div class="panel-cabecera">
+          <div>
+            <h2>Consola de depuración</h2>
+            <p class="suave">Detecta por qué las peticiones no salen (por ejemplo
+            “esta PC no tiene acceso a la URL”) y deja cortar el conector en un
+            toque.</p>
+          </div>
+          <div class="botones-fila">
+            <button class="btn pequeno" id="btn-diag-revisar">Revisar</button>
+            <span class="etiqueta" id="diag-etiqueta">Sin revisar</span>
+          </div>
+        </div>
+
+        <div class="panel-caja">
+          <div id="diag-resumen" class="diag-resumen">
+            <b>Sin revisar todavía</b>
+            <p>Pulsa “Revisar” para comprobar el relay, el entorno del agente,
+            el perfil y la salida a Internet.</p>
+          </div>
+          <div id="diag-comprobaciones" class="diag-lista"></div>
+          <div class="mini diag-cuando" id="diag-cuando"></div>
+        </div>
+
+        <div class="panel-caja">
+          <h3>Acciones</h3>
+          <p>“Modelos directos” evita que un proxy del PC roto bloquee las
+          peticiones (el relay sigue vivo). El kill switch corta el conector y
+          limpia el perfil.</p>
+          <div class="botones-fila">
+            <button class="btn" id="btn-diag-directo">Modelos directos</button>
+            <button class="btn peligro" id="btn-diag-killswitch">Kill switch</button>
+          </div>
+          <p class="mini" style="margin-top:10px">Desde el terminal:
+          <code>bash diagnostico.sh</code> · <code>bash kill-switch.sh</code></p>
+        </div>
+
+        <div class="panel-caja">
+          <div class="panel-cabecera" style="margin:0 0 10px">
+            <div>
+              <h3 style="margin:0">Registros</h3>
+              <p class="mini" id="diag-log-nota" style="margin:4px 0 0">Últimas líneas del registro.</p>
+            </div>
+            <div class="botones-fila">
+              <select id="diag-log-nombre" class="diag-select">
+                <option value="conector">Conector</option>
+                <option value="relay">Relay de modelos</option>
+                <option value="mcp">MCP</option>
+                <option value="todo">Todos</option>
+              </select>
+              <label class="interruptor"><input type="checkbox" id="diag-log-auto" checked> Auto</label>
+              <button class="btn pequeno" id="btn-diag-copiar">Copiar</button>
+            </div>
+          </div>
+          <pre id="diag-log" class="diag-log" aria-label="Registro">(sin cargar)</pre>
+        </div>
+      </div>
+    </section>
+          <div>
+            <h2>Consola de depuración</h2>
+            <p class="suave">Comprueba por qué el agente dice que «esta PC no tiene
+            acceso a la URL»: relay de modelos, variables del terminal, proceso de
+            OpenCode, perfil de arranque y proxy del PC.</p>
+          </div>
+          <span class="etiqueta" id="diag-etiqueta">Sin revisar</span>
+        </div>
+
+        <div id="diag-resumen" class="diag-resumen"></div>
+
+        <div class="panel-caja">
+          <div class="botones-fila">
+            <button class="btn primario" id="btn-diag-revisar" type="button">Revisar ahora</button>
+            <button class="btn" id="btn-diag-directo" type="button">Modelos directos</button>
+            <button class="btn peligro" id="btn-diag-kill" type="button">Kill switch</button>
+            <span class="mini" id="diag-cuando"></span>
+          </div>
+          <p class="mini" style="margin:12px 0 0">
+            <b>Modelos directos</b> deja el relay sin depender del PC y lo mantiene
+            escuchando. <b>Kill switch</b> además quita el proxy del perfil y para
+            el conector; el relay sigue vivo para que este AntiGem no pierda la
+            conexión. Si el conector ya no responde, usa
+            <code>bash kill-switch.sh</code> en el terminal.
+          </p>
+        </div>
+
+        <div id="diag-comprobaciones"></div>
+
+        <div class="panel-caja">
+          <div class="diag-logs-cabecera">
+            <div>
+              <h3>Registros</h3>
+              <p>Últimas líneas de los archivos del conector.</p>
+            </div>
+            <div class="botones-fila">
+              <select id="diag-log-nombre" aria-label="Registro">
+                <option value="relay">Relay de modelos</option>
+                <option value="conector">Conector</option>
+                <option value="mcp">Servidor MCP</option>
+                <option value="todo">Todos</option>
+              </select>
+              <button class="btn pequeno" id="btn-diag-log" type="button">Actualizar</button>
+              <label class="interruptor">
+                <input type="checkbox" id="diag-log-auto" checked> Auto
+              </label>
+            </div>
+          </div>
+          <pre class="diag-log" id="diag-log" tabindex="0">Pulsa «Revisar ahora».</pre>
+        </div>
       </div>
     </section>
   </main>

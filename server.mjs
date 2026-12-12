@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { VERSION } from "./version.mjs";
@@ -29,8 +29,16 @@ import {
   hashArchivo,
   listarArbol,
 } from "./lib/arbol.mjs";
+import {
+  comprobarSistema,
+  colaArchivo,
+  quitarBloqueProxy as quitarBloquePerfil,
+} from "./lib/diagnostico.mjs";
 
 const ejecutar = promisify(execFile);
+const BASH = fs.existsSync("/data/user/0/ai.antigem/files/usr/bin/bash")
+  ? "/data/user/0/ai.antigem/files/usr/bin/bash"
+  : "bash";
 
 // El vigilante (vigilar.sh) reinicia el conector si termina. Estos avisos
 // dejan el motivo en pc-conector.log antes de salir.
@@ -1558,6 +1566,86 @@ async function estadoCompleto(req) {
   return datos;
 }
 
+const PROXY_CONFIG = path.join(DIR, "proxy-modelos.json");
+const PERFIL_PROXY = path.join(process.env.HOME || os.homedir(), ".zprofile");
+const REGISTROS = {
+  conector: "pc-conector.log",
+  relay: "proxy-modelos.log",
+  mcp: "mcp-conector.log",
+};
+
+function jsonLocal(url, ms = 900) {
+  return new Promise((listo) => {
+    let hecho = false;
+    const fin = (valor) => {
+      if (hecho) return;
+      hecho = true;
+      listo(valor);
+    };
+    try {
+      const peticion = http.get(url, { timeout: ms }, (respuesta) => {
+        let datos = "";
+        respuesta.setEncoding("utf8");
+        respuesta.on("data", (t) => (datos += t));
+        respuesta.on("end", () => {
+          try { fin(JSON.parse(datos)); } catch { fin(null); }
+        });
+      });
+      peticion.on("timeout", () => { peticion.destroy(); fin(null); });
+      peticion.on("error", () => fin(null));
+    } catch {
+      fin(null);
+    }
+  });
+}
+
+function pasarProxyADirecto(motivo) {
+  let actual = {};
+  try {
+    actual = JSON.parse(fs.readFileSync(PROXY_CONFIG, "utf8")) || {};
+  } catch {}
+  actual.activo = false;
+  actual.autocorte = { cuando: new Date().toISOString(), motivo };
+  try {
+    fs.writeFileSync(PROXY_CONFIG + ".tmp", JSON.stringify(actual, null, 2) + "\n");
+    fs.renameSync(PROXY_CONFIG + ".tmp", PROXY_CONFIG);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function asegurarRelayLocal() {
+  let estado = await jsonLocal("http://127.0.0.1:8898/__estado", 700);
+  if (estado && estado.ok) return estado;
+  try {
+    const hijo = spawn(process.execPath, [path.join(DIR, "proxy-modelos.mjs")], {
+      cwd: DIR,
+      detached: true,
+      stdio: "ignore",
+    });
+    hijo.unref();
+  } catch {}
+  for (let i = 0; i < 25; i++) {
+    await new Promise((listo) => setTimeout(listo, 150));
+    estado = await jsonLocal("http://127.0.0.1:8898/__estado", 600);
+    if (estado && estado.ok) return estado;
+  }
+  return null;
+}
+
+function quitarProxyDelPerfil() {
+  try {
+    const texto = fs.readFileSync(PERFIL_PROXY, "utf8");
+    const limpio = quitarBloquePerfil(texto);
+    if (limpio !== texto) {
+      fs.writeFileSync(PERFIL_PROXY, limpio);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 async function manejarApi(req, res, url) {
   const ruta = url.pathname;
   const metodo = req.method || "GET";
@@ -1565,6 +1653,89 @@ async function manejarApi(req, res, url) {
   try {
     if (ruta === "/__api/estado" && (metodo === "GET" || metodo === "HEAD")) {
       enviarJson(res, 200, await estadoCompleto(req));
+      return true;
+    }
+
+    // Consola de depuracion: veredicto y comprobaciones del relay, del
+    // entorno del agente y del proxy del PC.
+    if (ruta === "/__api/diagnostico" && (metodo === "GET" || metodo === "HEAD")) {
+      const informe = await comprobarSistema({ dir: DIR });
+      enviarJson(res, 200, { ok: true, ...informe });
+      return true;
+    }
+
+    // Ultimas lineas de los registros (conector, relay, MCP).
+    if (ruta === "/__api/logs" && (metodo === "GET" || metodo === "HEAD")) {
+      const nombre = String(url.searchParams.get("nombre") || "conector");
+      const lineas = Math.min(
+        800,
+        Math.max(20, Number(url.searchParams.get("lineas")) || 200),
+      );
+      if (nombre === "todo") {
+        const partes = [];
+        for (const [clave, archivo] of Object.entries(REGISTROS)) {
+          partes.push(`===== ${clave} (${archivo}) =====`);
+          partes.push(colaArchivo(path.join(DIR, archivo), Math.min(lineas, 200)) || "(vacio)");
+        }
+        enviarJson(res, 200, { ok: true, nombre, texto: partes.join("\n") });
+        return true;
+      }
+      const archivo = REGISTROS[nombre];
+      if (!archivo) {
+        enviarJson(res, 400, { ok: false, error: "Registro desconocido" });
+        return true;
+      }
+      enviarJson(res, 200, {
+        ok: true,
+        nombre,
+        lineas,
+        texto: colaArchivo(path.join(DIR, archivo), lineas),
+      });
+      return true;
+    }
+
+    // El boton "Modelos directos": deja el relay sin depender del PC y se
+    // asegura de que siga escuchando (si no, el agente se queda sin salida).
+    if (ruta === "/__api/directo" && metodo === "POST") {
+      const proxy = pasarProxyADirecto("consola: modelos directos");
+      const relay = await asegurarRelayLocal();
+      enviarJson(res, 200, {
+        ok: true,
+        proxy,
+        relay: Boolean(relay),
+        mensaje: relay
+          ? "Modelos en directo: el relay sigue escuchando y ya no depende del PC."
+          : "Modo directo guardado, pero el relay no respondio. Usa el kill switch desde el terminal.",
+      });
+      return true;
+    }
+
+    // Kill switch: corta el conector, deja los modelos en directo y quita el
+    // proxy del perfil. El relay se queda vivo para no dejar al agente sin
+    // Internet (el proceso actual de OpenCode aun apunta a el).
+    if (ruta === "/__api/killswitch" && metodo === "POST") {
+      pasarProxyADirecto("kill switch desde la consola");
+      const perfil = quitarProxyDelPerfil();
+      const relay = await asegurarRelayLocal();
+      enviarJson(res, 200, {
+        ok: true,
+        perfil,
+        relay: Boolean(relay),
+        detenido: true,
+        mensaje:
+          "Kill switch activado: conector detenido, modelos en directo y proxy quitado del perfil. " +
+          (relay
+            ? "El relay sigue vivo para que este AntiGem no pierda la conexion."
+            : "El relay no respondio; revisa proxy-modelos.log."),
+      });
+      // Se responde primero y se para despues, para que el navegador reciba
+      // el mensaje aunque el conector desaparezca.
+      setTimeout(() => {
+        ejecutar(BASH, [path.join(DIR, "detener.sh")], {
+          cwd: DIR,
+          timeout: 20000,
+        }).catch(() => {});
+      }, 1200);
       return true;
     }
 

@@ -34,11 +34,27 @@ PARANDO=0
 parar() {
   PARANDO=1
   trap - TERM INT HUP
-  for h in "$H_CONECTOR" "$H_PROXY"; do
-    [ -n "$h" ] || continue
-    kill "$h" 2>/dev/null || true
-  done
-  wait 2>/dev/null || true
+
+  # Si el perfil exporta HTTP(S)_PROXY al relay, cerrarlo dejaria al agente
+  # sin Internet (ECONNREFUSED). En ese caso el relay se queda vivo y solo se
+  # para el conector; sale directo si el PC no esta.
+  CONSERVAR=0
+  if [ -f "$HOME/.zprofile" ] && grep -qF "# >>> AntiGem proxy de modelos >>>" "$HOME/.zprofile" 2>/dev/null; then
+    CONSERVAR=1
+  fi
+
+  if [ -n "$H_CONECTOR" ]; then
+    kill "$H_CONECTOR" 2>/dev/null || true
+  fi
+  if [ "$CONSERVAR" -eq 1 ]; then
+    echo "" >>"$LOGPROXY"
+    echo "  [$(date '+%Y-%m-%d %H:%M:%S')] Conector detenido; el relay sigue vivo porque ~/.zprofile lo usa." >>"$LOGPROXY"
+  elif [ -n "$H_PROXY" ]; then
+    kill "$H_PROXY" 2>/dev/null || true
+  fi
+
+  # Sin wait: si se conserva el relay, wait esperaria indefinidamente.
+  sleep 0.2
   rm -f "$PIDFILE"
   exit 0
 }

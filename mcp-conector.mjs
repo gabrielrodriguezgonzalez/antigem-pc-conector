@@ -160,6 +160,23 @@ function arrancarTodo() {
   asegurarConector()
     .then(asegurarRelay)
     .catch((e) => log("error al arrancar: " + e.message));
+  vigilarRelay();
+}
+
+/*
+ * El relay es la salida a Internet del agente (HTTP(S)_PROXY apunta a el):
+ * si se cae, toda peticion falla con "no tiene acceso a la URL". El
+ * vigilante lo levanta otra vez. El conector no se toca aqui: si el usuario
+ * lo cerro con el kill switch, se queda cerrado.
+ */
+function vigilarRelay() {
+  const temporizador = setInterval(async () => {
+    const estado = await pedirJson(`http://127.0.0.1:${PUERTO_RELAY}/__estado`, 1200);
+    if (estado && estado.ok) return;
+    log("vigilante: el relay no responde; lo reinicio");
+    await asegurarRelay();
+  }, 15000);
+  if (typeof temporizador.unref === "function") temporizador.unref();
 }
 
 /* ------------------------------------------------------------------ */
@@ -181,7 +198,32 @@ const HERRAMIENTAS = [
   },
   {
     name: "conector_detener",
-    description: "Para el conector del telefono y el relay de modelos.",
+    description:
+      "Para el conector del telefono (el puerto 4096). El relay de modelos " +
+      "sigue vivo en modo directo para no dejar al agente sin Internet.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "diagnostico",
+    description:
+      "Revisa relay, entorno, perfil, proceso del agente, salida directa y " +
+      "proxy del PC; devuelve un informe con veredicto. Usalo cuando aparezca " +
+      "«esta PC no tiene acceso a la URL» o las peticiones fallen.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "modelos_directos",
+    description:
+      "Deja los modelos en directo (sin el proxy del PC) y asegura el relay. " +
+      "Cambio inmediato, sin reiniciar AntiGem.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "kill_switch",
+    description:
+      "Corta el conector, pasa los modelos a directo y quita el proxy de " +
+      "~/.zprofile. El relay queda vivo para que el AntiGem actual no pierda " +
+      "la conexion. Usalo ante errores de conexion inesperados.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -232,6 +274,21 @@ async function ejecutar(nombre, argumentos) {
 
   if (nombre === "conector_detener") {
     const r = await correr("detener.sh");
+    return r.texto.trim() || "Hecho.";
+  }
+
+  if (nombre === "diagnostico") {
+    const r = await correr("diagnostico.sh", [], 60000);
+    return r.texto.trim() || "Sin salida.";
+  }
+
+  if (nombre === "modelos_directos") {
+    const r = await correr("quitar-proxy.sh");
+    return r.texto.trim() || "Hecho.";
+  }
+
+  if (nombre === "kill_switch") {
+    const r = await correr("kill-switch.sh", [], 60000);
     return r.texto.trim() || "Hecho.";
   }
 
@@ -346,3 +403,4 @@ process.on("SIGINT", () => process.exit(0));
 
 log("servidor MCP iniciado (pid " + process.pid + ")");
 arrancarTodo();
+vigilarRelay();

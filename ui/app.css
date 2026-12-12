@@ -542,6 +542,54 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 }
 
 /* ------------------------------------------------------------------ */
+/* Consola de depuracion                                               */
+/* ------------------------------------------------------------------ */
+
+.diag-resumen {
+  max-width: 860px; margin: 0 auto 16px; border-radius: 14px; padding: 18px 20px;
+  border: 1px solid var(--linea); background: var(--panel); font-size: 13.5px;
+}
+.diag-resumen.ok { border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .07); }
+.diag-resumen.aviso { border-color: rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .07); }
+.diag-resumen.error { border-color: rgba(251, 113, 133, .45); background: rgba(251, 113, 133, .08); }
+.diag-resumen b { display: block; font-size: 16px; margin-bottom: 4px; letter-spacing: -.01em; }
+.diag-resumen.ok b { color: var(--ok); }
+.diag-resumen.aviso b { color: var(--aviso); }
+.diag-resumen.error b { color: var(--peligro); }
+.diag-resumen p { margin: 0; color: var(--texto-2); }
+.diag-check {
+  display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px;
+  max-width: 860px; margin: 0 auto 8px; padding: 13px 16px;
+  border: 1px solid var(--linea); border-radius: 12px; background: var(--panel);
+}
+.diag-check .icono {
+  width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center;
+  font-size: 13px; font-weight: 800; border: 1px solid var(--linea);
+}
+.diag-check.ok .icono { color: var(--ok); background: rgba(52, 211, 153, .1); border-color: rgba(52, 211, 153, .3); }
+.diag-check.aviso .icono { color: var(--aviso); background: rgba(251, 191, 36, .1); border-color: rgba(251, 191, 36, .3); }
+.diag-check.error .icono { color: var(--peligro); background: rgba(251, 113, 133, .12); border-color: rgba(251, 113, 133, .35); }
+.diag-check .titulo { font-weight: 650; font-size: 13px; }
+.diag-check .detalle { color: var(--texto-2); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
+.diag-check .accion { color: var(--acento-2); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
+.diag-logs-cabecera {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; margin-bottom: 10px;
+}
+.diag-logs-cabecera h3 { margin: 0 0 3px; font-size: 15px; }
+.diag-logs-cabecera p { margin: 0; color: var(--texto-2); font-size: 12.5px; }
+.diag-logs-cabecera select {
+  padding: 6px 8px; border-radius: 8px; border: 1px solid var(--linea);
+  background: var(--bg-2); color: var(--texto); font-size: 12px;
+}
+.diag-log {
+  margin: 0; max-height: 380px; overflow: auto; background: #070a0f;
+  border: 1px solid var(--linea-suave); border-radius: 10px; padding: 12px 14px;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.55; color: #c9d7e8;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ */
 /* Toasts y modal                                                      */
 /* ------------------------------------------------------------------ */
 

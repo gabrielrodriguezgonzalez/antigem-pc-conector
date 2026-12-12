@@ -34,7 +34,9 @@ if kill -0 "$PID" 2>/dev/null; then
   kill -9 "$PID" 2>/dev/null || true
 fi
 
-# Por si quedo un servidor suelto de una version anterior.
+# Por si quedo un servidor suelto de una version anterior. El relay NO se
+# toca: el perfil puede estar apuntando a el y cerrarlo dejaria al agente sin
+# Internet (ver vigilar.sh y kill-switch.sh).
 for d in /proc/[0-9]*; do
   p="${d#/proc/}"
   [ "$p" = "$$" ] && continue
@@ -42,7 +44,7 @@ for d in /proc/[0-9]*; do
   while IFS= read -r -d '' a; do args+=("$a"); done 2>/dev/null <"$d/cmdline" || continue
   [ "${#args[@]}" -ge 2 ] || continue
   case "$(basename "${args[0]}")" in node | nodejs) ;; *) continue ;; esac
-  case "${args[1]}" in server.mjs | "$DIR/server.mjs" | proxy-modelos.mjs | "$DIR/proxy-modelos.mjs") ;; *) continue ;; esac
+  case "${args[1]}" in server.mjs | "$DIR/server.mjs") ;; *) continue ;; esac
   if [ "$(readlink "$d/cwd" 2>/dev/null || true)" = "$DIR" ]; then
     kill "$p" 2>/dev/null || true
   fi
@@ -50,3 +52,8 @@ done
 
 rm -f "$PIDFILE"
 echo "Conector detenido."
+if [ -f "$HOME/.zprofile" ] && grep -qF "# >>> AntiGem proxy de modelos >>>" "$HOME/.zprofile" 2>/dev/null; then
+  echo "El relay de modelos sigue vivo (modo directo si el PC no esta) para no"
+  echo "dejar al agente sin Internet. Para quitarlo: bash quitar-proxy.sh --todo"
+  echo "y reinicia AntiGem. Para cortar todo de golpe: bash kill-switch.sh --relay"
+fi

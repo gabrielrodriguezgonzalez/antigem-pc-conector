@@ -26,6 +26,17 @@ const LOG = path.join(DIR, "proxy-modelos.log");
 const PUERTO_LOCAL = 8898;
 const ESPERA_PC = 4000; // ms para intentar el PC antes de ir directo
 const ESPERA_CONEXION = 8000;
+// Kill switch automatico del modo PC: tras varios fallos seguidos se apaga
+// solo y el relay queda en directo. Asi el PC no bloquea las peticiones.
+const MAX_FALLOS_PC = 3;
+
+process.on("uncaughtException", (e) => {
+  log(`ERROR no controlado: ${e && e.stack ? e.stack : e}`);
+  process.exit(1);
+});
+process.on("unhandledRejection", (e) => {
+  log(`PROMESA rechazada: ${e instanceof Error ? e.message : e}`);
+});
 
 /* ------------------------------------------------------------------ */
 /* Configuracion                                                       */
@@ -33,6 +44,29 @@ const ESPERA_CONEXION = 8000;
 
 let cache = { cuando: 0, mtime: 0, datos: null };
 let pcCaidoHasta = 0; // evita esperar al PC en cada peticion si esta apagado
+let fallosPc = 0; // fallos seguidos hablando con el proxy del PC
+
+/**
+ * Kill switch automatico: apaga el modo PC y deja el relay en directo.
+ * Se escribe en proxy-modelos.json para que se vea tambien desde el PC y
+ * desde estado.sh, y para que un reinicio no vuelva a activarlo.
+ */
+function desactivarPc(motivo) {
+  const cuando = new Date().toISOString();
+  try {
+    const actual = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+    actual.activo = false;
+    actual.autocorte = { cuando, motivo };
+    fs.writeFileSync(CONFIG + ".tmp", JSON.stringify(actual, null, 2) + "\n");
+    fs.renameSync(CONFIG + ".tmp", CONFIG);
+    cache = { cuando: 0, mtime: 0, datos: null };
+  } catch (e) {
+    log(`AUTOCORTE no pudo escribir la configuracion: ${e.message}`);
+  }
+  fallosPc = 0;
+  pcCaidoHasta = 0;
+  log(`AUTOCORTE modo directo: ${motivo}`);
+}
 
 function config() {
   let st;
@@ -51,6 +85,11 @@ function config() {
       activo: Boolean(leido.activo),
       pc: String(leido.pc || "").replace(/\/+$/, ""),
       clave: String(leido.clave || ""),
+      autocorte:
+        leido.autocorte && typeof leido.autocorte === "object"
+          ? String(leido.autocorte.motivo || "") +
+            (leido.autocorte.cuando ? ` (${leido.autocorte.cuando})` : "")
+          : "",
     };
   } catch {}
   cache = { cuando: Date.now(), mtime: st.mtimeMs, datos };
@@ -207,6 +246,8 @@ const servidor = http.createServer((req, res) => {
         pc: cfg.pc,
         pcOk,
         relay: PUERTO_LOCAL,
+        autocorte: cfg.autocorte,
+        fallosPcSeguidos: fallosPc,
       });
       res.writeHead(200, { "content-type": "application/json" });
       res.end(cuerpo);
@@ -228,6 +269,7 @@ const servidor = http.createServer((req, res) => {
       res.writeHead(400).end("Peticion invalida");
       return;
     }
+    if (res.headersSent || res.writableEnded) return;
     const peticion = http.request(
       {
         host: destino.hostname,
@@ -287,10 +329,18 @@ servidor.on("connect", async (req, socket, cabeza) => {
     try {
       arriba = await tunelPorPc(cfg, host, puerto);
       modo = "pc";
+      fallosPc = 0;
     } catch (e) {
       pcCaidoHasta = Date.now() + 30 * 1000;
-      log(`PC no disponible (${e.message}); voy directo a ${host}:${puerto}`);
+      fallosPc += 1;
+      log(
+        `PC no disponible (${e.message}); voy directo a ${host}:${puerto} ` +
+          `[fallo ${fallosPc}/${MAX_FALLOS_PC}]`,
+      );
       arriba = null;
+      if (fallosPc >= MAX_FALLOS_PC) {
+        desactivarPc(`${fallosPc} fallos seguidos con el PC: ${e.message}`);
+      }
     }
   }
 
@@ -355,6 +405,9 @@ servidor.listen(PUERTO_LOCAL, "127.0.0.1", () => {
       ? `Modo PC: ${cfg.pc} (${cfg.activo ? "activo" : "desactivado, va directo"})`
       : "Sin PC configurado: todas las peticiones van directas.",
   );
+  if (cfg.autocorte) {
+    console.log(`Aviso: el modo PC se desactivo solo: ${cfg.autocorte}`);
+  }
 });
 
 for (const senal of ["SIGTERM", "SIGINT"]) {
