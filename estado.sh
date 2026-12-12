@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Muestra el estado y los datos para conectar desde el PC.
-# Uso: bash estado.sh
+# Muestra el estado del conector: proceso, puerto, clave, salud e IPs.
+#
+#   bash estado.sh
 
 set -u
 
@@ -18,7 +19,7 @@ leer_campo() {
     try {
       const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
       console.log(c[process.argv[2]] ?? "");
-    } catch { console.log(""); }
+    } catch {}
   ' "$CONFIG" "$1" 2>/dev/null
 }
 
@@ -26,59 +27,73 @@ PUERTO="$(leer_campo puerto)"
 [ -n "$PUERTO" ] || PUERTO=4096
 CLAVE="$(leer_campo clave)"
 
-if [ ! -f "$PIDFILE" ]; then
-  echo "Estado: DETENIDO"
-  echo "Inicia con: bash \"$DIR/iniciar.sh\""
-  exit 0
-fi
-
-PID="$(cat "$PIDFILE" 2>/dev/null || true)"
-if [ -z "$PID" ] || ! kill -0 "$PID" 2>/dev/null; then
-  echo "Estado: DETENIDO (proceso anterior ya no existe)"
-  rm -f "$PIDFILE"
-  echo "Inicia con: bash \"$DIR/iniciar.sh\""
-  exit 0
-fi
-
-SALUD="sin respuesta"
+# Salud: si el puerto responde, el conector esta activo aunque no tengamos PID.
+SALUD=""
 if command -v curl >/dev/null 2>&1; then
-  SALUD="$(curl -s -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null || echo "sin respuesta")"
+  SALUD="$(curl -s -m 2 "http://127.0.0.1:$PUERTO/__health" 2>/dev/null || true)"
+fi
+
+PID=""
+if [ -f "$PIDFILE" ]; then
+  PID="$(cat "$PIDFILE" 2>/dev/null || true)"
+fi
+PID_VIVO=0
+if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+  PID_VIVO=1
+fi
+
+if [ "$PID_VIVO" -eq 0 ] && ! printf '%s' "$SALUD" | grep -q '"conector":true'; then
+  echo "Estado: DETENIDO"
+  [ -f "$PIDFILE" ] && rm -f "$PIDFILE"
+  echo "Inicia con: bash \"$DIR/iniciar.sh\""
+  exit 0
 fi
 
 echo ""
 echo "=============================================="
 echo "  AntiGem PC Connector - ESTADO"
 echo "=============================================="
-echo "  Proceso:  activo (PID $PID)"
+if [ "$PID_VIVO" -eq 1 ]; then
+  echo "  Proceso:  activo (PID $PID)"
+elif printf '%s' "$SALUD" | grep -q '"conector":true'; then
+  echo "  Proceso:  activo (arrancado por otro proceso)"
+else
+  echo "  Proceso:  sin respuesta"
+fi
 echo "  Puerto:   $PUERTO"
 echo "  Clave:    $CLAVE"
-echo "  Salud:    $SALUD"
+if [ -n "$SALUD" ]; then
+  echo "  Salud:    $SALUD"
+else
+  echo "  Salud:    sin respuesta"
+fi
 echo ""
 
-# Mostrar las IP de la red local.
 "$NODE" -e '
-  const os = require("os");
-  const puerto = process.argv[1];
-  const todas = [];
-  for (const [nombre, ifaces] of Object.entries(os.networkInterfaces())) {
-    for (const i of ifaces || []) {
-      if (i.family === "IPv4" && !i.internal) todas.push({ nombre, ip: i.address });
+  const salud = process.argv[1];
+  const puerto = process.argv[2];
+  let lista = [];
+  try {
+    const datos = JSON.parse(salud);
+    lista = (datos.ips || []).filter((x) => x.tipo === "red");
+    if (lista.length === 0) lista = datos.ips || [];
+  } catch {
+    const os = require("os");
+    for (const [nombre, ifaces] of Object.entries(os.networkInterfaces())) {
+      for (const i of ifaces || []) {
+        if (i.family === "IPv4" && !i.internal) lista.push({ nombre, ip: i.address, tipo: "red" });
+      }
     }
   }
-  const principales = todas.filter((x) => /^(wlan|eth|ap|rndis|usb)/i.test(x.nombre));
-  const utiles = principales.length ? principales :
-    todas.filter((x) => !/^(tun|tap|rmnet|dummy|p2p|ip6tnl|lo)/i.test(x.nombre));
-  const lista = (utiles.length ? utiles : todas).sort((a, b) => {
-    const pr = (n) => { const m = n.match(/^(wlan|eth|ap|rndis|usb)/i); return m ? ["wlan","eth","ap","rndis","usb"].indexOf(m[1].toLowerCase()) : 9; };
-    return pr(a.nombre) - pr(b.nombre) || a.nombre.localeCompare(b.nombre) || a.ip.localeCompare(b.ip);
-  });
   if (lista.length === 0) {
-    console.log("  No hay Wi-Fi activa. Conecta el telefono a la misma red del PC.");
+    console.log("  No hay Wi-Fi activa. Conecta el telefono a la red del PC.");
   } else {
-    for (const { nombre, ip } of lista) {
-      console.log(`  PC:       http://${ip}:${puerto}   (${nombre})`);
+    for (const { nombre, ip, tipo } of lista) {
+      const etiqueta = tipo === "vpn" ? "VPN" : nombre;
+      console.log(`  PC:       http://${ip}:${puerto}   (${etiqueta})`);
     }
+    console.log(`  Panel:    http://${lista[0].ip}:${puerto}/__panel`);
   }
-' "$PUERTO"
+' "$SALUD" "$PUERTO"
 echo "=============================================="
 echo ""

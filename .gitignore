@@ -2,9 +2,26 @@
 config.json
 pc-conector.pid
 pc-conector.log
+pc-conector.log.*
+.vigilante.pid
+.detenido
+mcp-conector.log
+mcp-conector.log.*
+relay-modelos.json
+relay-modelos.json.tmp
+relay-modelos.log
+relay-modelos.log.*
+
+# Datos locales del PC (se crean en pc-windows/)
+pc-windows/telefono.txt
+pc-windows/puerto.txt
+pc-windows/proxy-vpn.pid
+pc-windows/proxy-vpn.log
+pc-windows/proxy-vpn.log.*
+pc-windows/proxy-vpn-clave.txt
+pc-windows/ip-casa.txt
+pc-windows/tunel.pid
+pc-windows/tunel.log
 
 # Pruebas locales
-ocweb/
-ocweb2/
-ck.txt
-pf.js
+pruebas/
