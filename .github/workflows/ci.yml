@@ -35,6 +35,26 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Sintaxis de los scripts de PowerShell
+        shell: powershell
+        run: |
+          $fallos = 0
+          foreach ($archivo in Get-ChildItem ./pc-windows -Filter *.ps1) {
+            $tokens = $null
+            $errores = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $archivo.FullName, [ref]$tokens, [ref]$errores) | Out-Null
+            if ($errores.Count -gt 0) {
+              $fallos++
+              Write-Host "ERROR en $($archivo.Name):"
+              foreach ($e in $errores) {
+                Write-Host ("  linea {0}: {1}" -f $e.Extent.StartLineNumber, $e.Message)
+              }
+            }
+          }
+          if ($fallos -gt 0) { exit 1 }
+          Write-Host "Sintaxis de PowerShell correcta."
+
       - name: Smoke tests de PowerShell
         shell: powershell
         run: ./pc-windows/smoke-tests.ps1

@@ -27,7 +27,7 @@ function Escribir-Log([string]$texto) {
     } catch { }
 }
 
-Escribir-Log "Tunel 127.0.0.1:$LocalPort -> $RemoteHost:$RemotePort"
+Escribir-Log "Tunel 127.0.0.1:${LocalPort} -> ${RemoteHost}:${RemotePort}"
 
 Add-Type -TypeDefinition @'
 using System;

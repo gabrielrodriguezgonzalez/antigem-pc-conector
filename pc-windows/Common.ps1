@@ -118,7 +118,7 @@ function Probar-PuertoRemoto([string]$ip, [int]$puerto, [int]$msTimeout) {
 
 function Probar-SaludRemota([string]$ip, [int]$puerto) {
     try {
-        $r = Invoke-WebRequest -UseBasicParsing -Uri "http://$ip:$puerto/__health" -TimeoutSec 2
+        $r = Invoke-WebRequest -UseBasicParsing -Uri "http://${ip}:${puerto}/__health" -TimeoutSec 2
         if ($r.StatusCode -eq 200) { return ($r.Content | ConvertFrom-Json) }
     } catch { }
     return $null

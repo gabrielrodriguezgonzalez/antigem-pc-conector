@@ -111,7 +111,7 @@ for ($intento = 1; $intento -le 3; $intento++) {
         if ($descubierto) {
             $ip = $descubierto.IP
             $puerto = $descubierto.Puerto
-            $base = "http://$ip:$puerto/"
+            $base = "http://${ip}:${puerto}/"
             $ok = $true
             $datos = $descubierto.Salud
             if ($datos.version) { $version = [int]$datos.version }
@@ -121,7 +121,7 @@ for ($intento = 1; $intento -le 3; $intento++) {
                 Write-Host "  Abre OpenCode dentro de AntiGem en el telefono y vuelve a intentarlo." -ForegroundColor Yellow
             }
             Write-Host ""
-            Write-Host "  Telefono encontrado automaticamente en $ip:$puerto" -ForegroundColor Green
+            Write-Host "  Telefono encontrado automaticamente en ${ip}:${puerto}" -ForegroundColor Green
             break
         }
 
