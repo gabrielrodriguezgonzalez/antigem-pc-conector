@@ -7,6 +7,9 @@ set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 PIDFILE="$DIR/pc-conector.pid"
 
+# Marca de parada manual: el vigilante MCP no lo reinicia hasta un inicio explicito.
+: >"$DIR/.detenido-manual"
+
 if [ ! -f "$PIDFILE" ]; then
   echo "El conector no esta corriendo."
   exit 0
@@ -18,6 +21,9 @@ if [ -z "$PID" ] || ! kill -0 "$PID" 2>/dev/null; then
   rm -f "$PIDFILE"
   exit 0
 fi
+
+# Marca de parada manual: el vigilante MCP no lo reinicia hasta un inicio explicito.
+: >"$DIR/.detenido-manual"
 
 # El vigilante cierra el servidor al recibir la senal.
 kill "$PID" 2>/dev/null || true

@@ -161,13 +161,13 @@ function arrancarTodo() {
     .then(asegurarRelay)
     .catch((e) => log("error al arrancar: " + e.message));
   vigilarRelay();
+  vigilarConector();
 }
 
 /*
  * El relay es la salida a Internet del agente (HTTP(S)_PROXY apunta a el):
  * si se cae, toda peticion falla con "no tiene acceso a la URL". El
- * vigilante lo levanta otra vez. El conector no se toca aqui: si el usuario
- * lo cerro con el kill switch, se queda cerrado.
+ * vigilante lo levanta otra vez.
  */
 function vigilarRelay() {
   const temporizador = setInterval(async () => {
@@ -175,6 +175,22 @@ function vigilarRelay() {
     if (estado && estado.ok) return;
     log("vigilante: el relay no responde; lo reinicio");
     await asegurarRelay();
+  }, 15000);
+  if (typeof temporizador.unref === "function") temporizador.unref();
+}
+
+/*
+ * Mantiene el conector vivo mientras AntiGem este abierto (este proceso MCP
+ * corre dentro de AntiGem). No lo reinicia si el usuario lo paro a mano
+ * (detener.sh / kill switch): en ese caso existe .detenido-manual.
+ */
+function vigilarConector() {
+  const temporizador = setInterval(async () => {
+    const salud = await pedirJson(`http://127.0.0.1:${PUERTO}/__health`, 1200);
+    if (salud && salud.conector) return;
+    if (fs.existsSync(path.join(DIR, ".detenido-manual"))) return;
+    log("vigilante: el conector no responde; lo reinicio");
+    await asegurarConector();
   }, 15000);
   if (typeof temporizador.unref === "function") temporizador.unref();
 }
@@ -403,4 +419,3 @@ process.on("SIGINT", () => process.exit(0));
 
 log("servidor MCP iniciado (pid " + process.pid + ")");
 arrancarTodo();
-vigilarRelay();

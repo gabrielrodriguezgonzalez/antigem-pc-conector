@@ -62,9 +62,8 @@ fi
 
 cd "$DIR" || exit 1
 
-# El vigilante arranca el servidor y lo reinicia si se cae (por ejemplo, al
-# cambiar de Wi-Fi a punto de acceso). Queda despegado del terminal.
-rm -f "$PIDFILE"
+# Arranque explicito: limpia la marca de parada manual (kill switch / detener).
+rm -f "$DIR/.detenido-manual" "$PIDFILE"
 setsid nohup bash "$DIR/vigilar.sh" >>"$LOGFILE" 2>&1 </dev/null &
 
 # Esperar a que responda (maximo 10 segundos). El PID lo escribe el vigilante.

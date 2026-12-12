@@ -7,6 +7,7 @@ proxy-modelos.log
 proxy-modelos.log.1
 mcp-conector.log
 .iniciar.lock/
+.detenido-manual
 
 # Secretos y artefactos que nunca deben subir al repositorio
 .env
