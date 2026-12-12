@@ -33,7 +33,7 @@ try {
             $desc = ""
             try { $desc = (Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction Stop).InterfaceDescription } catch { }
             if ($desc -match "(?i)vpn|wireguard|wintun|openvpn|tap|tailscale|zerotier|pia|adguard") { return }
-            $_.IPAddress
+            ([string]$_.IPAddress).Trim()
         })[0]
 } catch { }
 Write-Host "  Red del PC:       $(if ($lan) { $lan } else { 'no detectada' })"

@@ -711,7 +711,7 @@ try {
       $desc = ""
       try { $desc = (Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction Stop).InterfaceDescription } catch { }
       if ($desc -match "(?i)vpn|wireguard|wintun|openvpn|tap|tailscale|zerotier|pia|adguard") { return }
-      $_.IPAddress
+      ([string]$_.IPAddress).Trim()
     })
 } catch { }
 if ($ips.Count -eq 0) {

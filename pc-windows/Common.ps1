@@ -44,7 +44,9 @@ function Convertir-Direccion([string]$valor, [int]$puertoPorDefecto) {
         try {
             $u = [uri]$servidor
             $servidor = $u.Host
-            if ($u.Port -gt 0) { $puertoDestino = $u.Port }
+            # [uri] devuelve el puerto por defecto (80/443) aunque no se
+            # escriba: solo se usa si la direccion lo lleva de verdad.
+            if ($u.Authority -match ":\d+$") { $puertoDestino = $u.Port }
         } catch { return $null }
     } else {
         $servidor = $servidor -replace "/.*$", ""
@@ -96,8 +98,13 @@ function Obtener-IpsLAN {
             $desc = ""
             try { $desc = (Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction Stop).InterfaceDescription } catch { }
             if ($desc -match "(?i)vpn|wireguard|wintun|openvpn|tap|tailscale|zerotier|pia|adguard") { return }
+            # Get-NetIPAddress devuelve IPAddress como texto en Windows
+            # PowerShell; [string] sirve tambien si algun dia llega como objeto.
+            $textoIp = ""
+            if ($null -ne $_.IPAddress) { $textoIp = ([string]$_.IPAddress).Trim() }
+            if ([string]::IsNullOrWhiteSpace($textoIp)) { return }
             [pscustomobject]@{
-                IP = $_.IPAddress.IPAddressToString
+                IP = $textoIp
                 Prefix = [int]$_.PrefixLength
             }
         })
